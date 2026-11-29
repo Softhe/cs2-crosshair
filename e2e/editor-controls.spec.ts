@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {closeTransfer,openTransfer} from './transfer-helper';
+import {choose} from './choice-helper';
 
 test.beforeEach(async({page})=>{
  await page.route('**/entrance.js*',route=>route.fulfill({contentType:'text/javascript',body:''}));
@@ -22,11 +23,11 @@ test('other CS2 settings are collapsed, editable and carried by configs',async({
  await expect(page.getByLabel('Sniper Crosshair Thickness',{exact:true})).toBeHidden();
  await section.locator('summary').click();
  await expect(section.getByRole('heading',{name:'Sniper rifles',exact:true})).toBeVisible();
- await page.getByLabel('Show Scoped Sniper Rifle Inaccuracy',{exact:true}).selectOption('0');
+ await choose(page,'Show Scoped Sniper Rifle Inaccuracy','0');
  const width=page.getByRole('spinbutton',{name:'Sniper Crosshair Thickness',exact:true});await width.fill('4');await width.press('Enter');
  // A hidden grenade crosshair has no delay to set.
  await expect(page.getByRole('spinbutton',{name:'Smoke grenades delay (seconds)',exact:true})).toBeVisible();
- await page.getByLabel('Smoke grenades',{exact:true}).selectOption('0');
+ await choose(page,'Smoke grenades','0');
  await expect(page.getByRole('spinbutton',{name:'Smoke grenades delay (seconds)',exact:true})).toHaveCount(0);
  const cfg=await cfgText(page);
  expect(cfg).toContain('cl_sniper_show_inaccuracy "0"');
@@ -80,4 +81,72 @@ test('save to library from the export row opens the save form with the name fiel
  await expect(page.getByLabel('Crosshair name',{exact:true})).toBeFocused();
  await page.keyboard.type('From the export row');await page.keyboard.press('Enter');
  await expect(page.locator('.library-save-bar')).toContainText('Saved as From the export row');
+});
+
+test('choice controls work from the keyboard',async({page})=>{
+ await page.goto('/');
+ const style=page.getByLabel('Style',{exact:true});
+ const list=page.getByRole('listbox',{name:'Style options',exact:true});
+ await style.focus();
+ // Space opens the list without the button's own click closing it again.
+ await page.keyboard.press(' ');
+ await expect(list).toBeVisible();
+ await expect(style).toHaveAttribute('aria-expanded','true');
+ await page.keyboard.press('ArrowDown');
+ await page.keyboard.press('Enter');
+ await expect(list).toBeHidden();
+ await expect(style).toHaveAttribute('data-value','3');
+ await expect(style).toHaveText('Static Circle');
+ // Escape closes without changing the value; typing jumps to a matching option.
+ await page.keyboard.press('Enter');
+ await page.keyboard.press('End');
+ await page.keyboard.press('Escape');
+ await expect(list).toBeHidden();
+ await expect(style).toHaveAttribute('data-value','3');
+ await page.keyboard.press('d');
+ await expect(style).toHaveAttribute('data-value','6');
+ // A click outside closes the list.
+ await style.click();
+ await expect(list).toBeVisible();
+ await page.locator('body').click({position:{x:2,y:2}});
+ await expect(list).toBeHidden();
+ // The switch and segmented control respond to Space and the arrow keys.
+ await choose(page,'Style','4');
+ const dot=page.getByRole('switch',{name:'Center Dot',exact:true});
+ await dot.focus();
+ await page.keyboard.press(' ');
+ await expect(dot).toHaveAttribute('aria-checked','true');
+ const outline=page.getByRole('radiogroup',{name:'Outline',exact:true});
+ await outline.getByRole('radio',{checked:true}).focus();
+ await page.keyboard.press('ArrowRight');
+ await expect(outline).toHaveAttribute('data-value','2');
+ await expect(outline.getByRole('radio',{name:'Half Outline'})).toBeFocused();
+});
+
+test('repeating a letter cycles through matching options',async({page})=>{
+ await page.goto('/');
+ const style=page.getByLabel('Style',{exact:true});
+ await style.focus();
+ await page.keyboard.press('Enter');
+ // From Static Cross, "s" twice reaches Static Square after Static Circle.
+ await page.keyboard.press('s');
+ await page.keyboard.press('s');
+ await page.keyboard.press('Enter');
+ await expect(style).toHaveAttribute('data-value','8');
+});
+
+test('a dropdown with no room on either side is capped to the larger side',async({page})=>{
+ await page.setViewportSize({width:1440,height:320});
+ await page.goto('/');
+ const style=page.getByLabel('Style',{exact:true});
+ await style.scrollIntoViewIfNeeded();
+ await style.click();
+ const list=page.getByRole('listbox',{name:'Style options',exact:true});
+ await expect(list).toBeVisible();
+ const box=(await list.boundingBox())!;
+ expect(box.y).toBeGreaterThanOrEqual(0);
+ expect(box.y+box.height).toBeLessThanOrEqual(320);
+ await list.locator('[role="option"]').last().scrollIntoViewIfNeeded();
+ await list.locator('[role="option"]').last().click();
+ await expect(style).toHaveAttribute('data-value','7');
 });

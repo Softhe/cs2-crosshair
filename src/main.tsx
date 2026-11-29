@@ -29,6 +29,7 @@ import "./tokens.css";
 import "./style.css";
 import "./layout.css";
 import "./steam-account.css";
+import "./controls.css";
 import "@fontsource/inter/latin-400.css";
 import "@fontsource/inter/latin-500.css";
 import "@fontsource/inter/latin-600.css";

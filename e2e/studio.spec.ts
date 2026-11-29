@@ -1,6 +1,7 @@
 import {openPreviewOptions} from './preview-options-helper';
 import {test,expect} from '@playwright/test';
 import {closeTransfer,openTransfer,transferPanel} from './transfer-helper';
+import {choose} from './choice-helper';
 
 test.beforeEach(async ({ page }) => { await page.route('**/entrance.js*', route => route.fulfill({ contentType: 'text/javascript', body: '' })); });
 const original='CSxkMfFVRUG6fRehdb2CvLNuajHopsuAQ5O38aVLPTTPHj';
@@ -13,11 +14,11 @@ test('renders all menu sections, changes style, edits and restores draft',async(
   await expect(page.getByRole('heading',{name:'Sniper Sights'})).toHaveCount(0);
   await expect(page.getByLabel('Preview mode').locator('option[value=sniper]')).toHaveCount(0);
   await openTransfer(page);await expect(page.locator('.export-advanced')).not.toHaveAttribute('open');await page.locator('.export-advanced > summary').click();await expect(page.getByRole('textbox',{name:'Alias name'})).toBeVisible();await closeTransfer(page);
-  await page.getByLabel('Style',{exact:true}).selectOption('2');
+  await choose(page,'Style','2');
   await page.getByRole('spinbutton',{name:'Gap',exact:true}).fill('-4');await page.getByRole('spinbutton',{name:'Gap',exact:true}).blur();
   await expect(page.getByRole('spinbutton',{name:'Gap',exact:true})).toHaveValue('-4');
   await page.reload();await expect(page.getByRole('spinbutton',{name:'Gap',exact:true})).toHaveValue('-4');
-  await page.getByLabel('Style',{exact:true}).selectOption('6');await expect(page.getByRole('spinbutton',{name:'Length',exact:true})).toHaveCount(0);
+  await choose(page,'Style','6');await expect(page.getByRole('spinbutton',{name:'Length',exact:true})).toHaveCount(0);
   await expect(page.getByLabel('Center Dot',{exact:true})).toHaveCount(0);await expect(page.getByLabel('Scope dot scale',{exact:true})).toBeVisible();
   expect(errors).toEqual([]);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
 });
@@ -87,7 +88,7 @@ test('save disclosure persists a favorite without overwriting it while editing',
   await expect(bar).toContainText('Saved as Match crosshair');
   await page.reload();await page.locator('.save-disclosure > summary').click();await expect(bar).toContainText('Saved as Match crosshair');
   await page.screenshot({path:testInfo.outputPath('library-save.png'),fullPage:false});
-  await page.getByLabel('Style',{exact:true}).selectOption('6');
+  await choose(page,'Style','6');
   await expect(bar).not.toContainText('Saved as Match crosshair');
   await page.getByRole('button',{name:'Library',exact:true}).click();
   await expect(page.getByRole('button',{name:'Preview Match crosshair',exact:true})).toBeVisible();
@@ -112,7 +113,7 @@ test('integrated code field updates live and preserves pending imports',async({p
   await expect(field).toHaveValue(await page.getByLabel('Crosshair code or config').getAttribute('data-current-code').then(value=>value!));
   await page.reload();await expect(field).toHaveValue(updated);
   await openTransfer(page);await field.fill(original);
-  await closeTransfer(page);await page.getByLabel('Style',{exact:true}).selectOption('6');
+  await closeTransfer(page);await choose(page,'Style','6');
   await expect(field).toHaveValue(original);
   await openTransfer(page);await page.getByRole('button',{name:'Import crosshair',exact:true}).click();
   await expect(field).toHaveValue(original);

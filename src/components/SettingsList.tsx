@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { ChevronDown, Minus, Plus } from 'lucide-react';
+import { Segmented, Select, Switch, type ChoiceOption } from './Choice';
 import { crosshairFields, grenadeKeep, grenadeTypes, sniperFields, styleFields, type Field, type Settings } from '../model';
 
 const shapeKeys = new Set(['cl_crosshair_thickness', 'cl_crosshairdot', 'cl_crosshair_length', 'cl_crosshair_gap', 'cl_crosshair_t', 'cl_crosshair_dynamic_maxdist_splitratio']);
@@ -97,6 +98,40 @@ export function NumberControl({
   );
 }
 
+/** Short names for settings shown as a segmented control; the full names stay as accessible names. */
+const segmentLabels: Record<string, Record<number, string>> = {
+  cl_crosshair_drawoutline: { 1: 'Full', 2: 'Half', 0: 'Off' },
+};
+
+/** Style options sorted under Static and Dynamic headings, so the list reads as two short groups. */
+function choiceOptions(field: Field): ChoiceOption[] {
+  const short = segmentLabels[field.key];
+  return (field.options ?? []).map(([value, label]) => {
+    if (short) return { value, label, listLabel: short[value] };
+    if (field.key !== 'cl_crosshairstyle') return { value, label };
+    const group = label.startsWith('Dynamic') ? 'Dynamic' : 'Static';
+    const listLabel = label.replace(/^(Static|Dynamic) /, '');
+    return { value, label, group, listLabel: listLabel === label ? undefined : listLabel };
+  });
+}
+
+/** Yes/no settings become a switch, a few short choices a segmented control, and longer lists a dropdown. */
+function OptionControl({ field, value, onChange }: { field: Field; value: number; onChange: (value: number) => void }) {
+  const options = choiceOptions(field);
+  const props = {
+    id: field.key,
+    label: field.label,
+    value,
+    options,
+    onChange,
+    describedBy: field.hint ? `${field.key}-hint` : undefined,
+  };
+  const binary = options.length === 2 && options.some((o) => o.value === 0) && options.some((o) => o.value === 1);
+  if (binary) return <Switch {...props} />;
+  if (segmentLabels[field.key]) return <Segmented {...props} />;
+  return <Select {...props} />;
+}
+
 export function Row({
   field,
   s,
@@ -116,19 +151,7 @@ export function Row({
         {shortLabel ?? field.label}
       </label>
       {field.options ? (
-        <select
-          id={field.key}
-          aria-label={field.label}
-          aria-describedby={field.hint ? `${field.key}-hint` : undefined}
-          value={s[field.key] ?? 0}
-          onChange={(e) => set(field.key, Number(e.target.value))}
-        >
-          {field.options.map(([n, label]) => (
-            <option key={n} value={n}>
-              {label}
-            </option>
-          ))}
-        </select>
+        <OptionControl field={field} value={s[field.key] ?? 0} onChange={(value) => set(field.key, value)} />
       ) : (
         <NumberControl field={field} value={s[field.key] ?? 0} onChange={(value) => set(field.key, value)} />
       )}
