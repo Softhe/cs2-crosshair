@@ -122,3 +122,31 @@ test('choice controls work from the keyboard',async({page})=>{
  await expect(outline).toHaveAttribute('data-value','2');
  await expect(outline.getByRole('radio',{name:'Half Outline'})).toBeFocused();
 });
+
+test('repeating a letter cycles through matching options',async({page})=>{
+ await page.goto('/');
+ const style=page.getByLabel('Style',{exact:true});
+ await style.focus();
+ await page.keyboard.press('Enter');
+ // From Static Cross, "s" twice reaches Static Square after Static Circle.
+ await page.keyboard.press('s');
+ await page.keyboard.press('s');
+ await page.keyboard.press('Enter');
+ await expect(style).toHaveAttribute('data-value','8');
+});
+
+test('a dropdown with no room on either side is capped to the larger side',async({page})=>{
+ await page.setViewportSize({width:1440,height:320});
+ await page.goto('/');
+ const style=page.getByLabel('Style',{exact:true});
+ await style.scrollIntoViewIfNeeded();
+ await style.click();
+ const list=page.getByRole('listbox',{name:'Style options',exact:true});
+ await expect(list).toBeVisible();
+ const box=(await list.boundingBox())!;
+ expect(box.y).toBeGreaterThanOrEqual(0);
+ expect(box.y+box.height).toBeLessThanOrEqual(320);
+ await list.locator('[role="option"]').last().scrollIntoViewIfNeeded();
+ await list.locator('[role="option"]').last().click();
+ await expect(style).toHaveAttribute('data-value','7');
+});

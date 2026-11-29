@@ -118,12 +118,18 @@ export function Select({ id, label, value, options, onChange, describedBy }: Com
     setOpen(false);
   };
 
-  // Open upward when the list would run past the bottom of the window.
+  // Open downward when the list fits, else upward when it fits there. When it fits on neither side,
+  // use the roomier side and cap the list to it, so its own scrollbar reaches every option.
   useLayoutEffect(() => {
     if (!open || !root.current || !list.current) return;
+    list.current.style.maxHeight = '';
     const trigger = root.current.getBoundingClientRect();
     const height = list.current.offsetHeight;
-    setAbove(trigger.bottom + height + 8 > window.innerHeight && trigger.top - height - 8 > 0);
+    const below = window.innerHeight - trigger.bottom - 8;
+    const room = trigger.top - 8;
+    const up = height > below && (height <= room || room > below);
+    setAbove(up);
+    if (height > (up ? room : below)) list.current.style.maxHeight = `${Math.max(0, up ? room : below)}px`;
   }, [open]);
 
   useEffect(() => {
@@ -140,11 +146,15 @@ export function Select({ id, label, value, options, onChange, describedBy }: Com
     return () => document.removeEventListener('pointerdown', close);
   }, [open]);
 
-  /** Jump to the next option whose name starts with what was typed in the last half second. */
+  /**
+   * Jump to the next option whose name starts with what was typed in the last half second. Repeating
+   * one letter ("ddd") cycles through the options that start with it, as native selects do.
+   */
   const typeAhead = (key: string) => {
     const now = Date.now();
-    const text = (now - typed.current.at > 500 ? '' : typed.current.text) + key.toLowerCase();
-    typed.current = { text, at: now };
+    const typedText = (now - typed.current.at > 500 ? '' : typed.current.text) + key.toLowerCase();
+    typed.current = { text: typedText, at: now };
+    const text = [...typedText].every((c) => c === typedText[0]) ? typedText[0]! : typedText;
     const start = open ? active : selectedIndex;
     for (let step = text.length === 1 ? 1 : 0; step <= options.length; step++) {
       const i = (start + step) % options.length;
