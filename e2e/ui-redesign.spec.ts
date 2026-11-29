@@ -1,6 +1,7 @@
 import {openPreviewOptions} from './preview-options-helper';
 import {test,expect} from '@playwright/test';
 import {openTransfer} from './transfer-helper';
+import {choose} from './choice-helper';
 
 test.beforeEach(async({page})=>{
  await page.route('**/entrance.js*',route=>route.fulfill({contentType:'text/javascript',body:''}));
@@ -84,7 +85,7 @@ test('wide editor shows every conditional control without scrolling',async({page
  for(const viewport of [{width:2504,height:1244},{width:1462,height:1244},{width:1440,height:1000}]){
   await page.setViewportSize(viewport);await page.goto('/');
   for(const style of ['0','1','2','3','4','5','6','7','8','9']){
-   await page.getByLabel('Style',{exact:true}).selectOption(style);
+   await choose(page,'Style',style);
    const outside=await page.locator(':is(.editor > .settings-section:not(.other-settings)) :is(.setting-row input,.setting-row select,.swatch)').evaluateAll(es=>es.filter(e=>{const r=e.getBoundingClientRect();return r.top<0||r.bottom>innerHeight||r.left<0||r.right>innerWidth;}).map(e=>e.getAttribute('aria-label')||e.id));
    expect(outside,`style ${style} at ${viewport.width}x${viewport.height}`).toEqual([]);
   }

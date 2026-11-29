@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { openPreviewOptions } from './preview-options-helper';
 import { closeTransfer, openTransfer } from './transfer-helper';
+import {choose} from './choice-helper';
 
 // vite preview sends the same enforced policy as production (server/security-headers.ts).
 // Any violation here would break the live site.
@@ -26,7 +27,7 @@ test('the main screens run under the content security policy without violations'
   await page.evaluate(() => document.fonts.ready);
   await expect(page.getByRole('link', { name: 'Sign in with Steam' }).first()).toBeVisible();
 
-  await page.getByRole('combobox', { name: 'Style', exact: true }).selectOption({ label: 'Dynamic Cross' });
+  await choose(page, 'Style', 0);
   await openPreviewOptions(page);
   await page.getByRole('button', { name: 'Start Dynamic Preview' }).click();
   await page.getByRole('button', { name: 'Stop Dynamic Preview' }).click();
