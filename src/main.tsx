@@ -245,7 +245,10 @@ function App() {
   function editNamed(name: string, settings: Settings) {
     load(settings);
     favorites.setEditingId(null);
-    favorites.setSavedName(name);
+    // When these settings are already a favorite, the save panel describes that entry, so show its name
+    // (set here too, because the sync effect in useFavorites does not re-run if the editor already held them).
+    const key = settingsKey(settings);
+    favorites.setSavedName(library.find((item) => item.favorite && settingsKey(item.settings) === key)?.name ?? name);
     favorites.remember(settings, name);
     setView("editor");
     window.scrollTo({ top: 0, behavior: "instant" });

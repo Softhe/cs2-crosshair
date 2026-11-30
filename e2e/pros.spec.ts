@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { choose } from './choice-helper';
+import { readFileSync } from 'node:fs';
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/entrance.js*', (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
@@ -85,4 +86,28 @@ test('in one column, picking a player brings its details into view', async ({ pa
   await expect(heading).toBeFocused();
   await expect(heading).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Save to library', exact: true })).toBeInViewport();
+});
+
+test('editing a pro whose crosshair is already saved shows the saved name', async ({ page }) => {
+  // Two players with the same code, whose names each find only themselves.
+  const { players } = JSON.parse(readFileSync('src/pro-crosshairs.json', 'utf8')) as {
+    players: { player: string; code: string }[];
+  };
+  const unique = (name: string) => players.filter((p) => p.player.toLowerCase().includes(name.toLowerCase())).length === 1;
+  const byCode = new Map<string, { player: string }[]>();
+  for (const p of players.filter((p) => unique(p.player))) byCode.set(p.code, [...(byCode.get(p.code) ?? []), p]);
+  const [first, second] = [...byCode.values()].find((group) => group.length > 1)!;
+  await page.goto('/?view=pros');
+  const search = page.getByLabel('Search pro players');
+  await search.fill(first!.player);
+  await page.getByRole('button', { name: `Save to library`, exact: true }).click();
+  // The editor then already holds these settings, so the name sync in useFavorites does not run again.
+  await page.getByRole('button', { name: 'Edit crosshair', exact: true }).click();
+  await expect(page.locator('#saved-name')).toHaveValue(first!.player);
+
+  await page.getByRole('button', { name: 'Pro crosshairs', exact: true }).click();
+  await page.getByLabel('Search pro players').fill(second!.player);
+  await page.getByRole('button', { name: 'Edit crosshair', exact: true }).click();
+  await expect(page.getByText(`${second!.player}'s crosshair loaded.`)).toBeVisible();
+  await expect(page.locator('#saved-name')).toHaveValue(first!.player);
 });
