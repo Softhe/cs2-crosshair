@@ -23,17 +23,17 @@ test('Steam returns to the originating view and rejects destination tampering',a
     for(const [key,value] of Object.entries({ns:'http://specs.openid.net/auth/2.0',mode:'id_res',op_endpoint:'https://steamcommunity.com/openid/login',identity,claimed_id:identity,return_to:returnTo,response_nonce:new Date().toISOString().slice(0,19)+'Z'+Math.random(),assoc_handle:'test',signed:'op_endpoint,claimed_id,identity,return_to,response_nonce,assoc_handle',sig:'test'}))callback.searchParams.set('openid.'+key,value);
   }
   try{
-    for(const destination of ['/','/?view=library']){
+    for(const destination of ['/','/?view=library','/?view=pros']){
       const {callback,cookie}=await start(destination);proof(callback);
       const response=await request(callback.pathname+callback.search,{headers:{Cookie:cookie,Accept:'text/html'}});
       assert.equal(response.status,302);assert.equal(response.headers.get('location'),destination);
       assert.ok(response.headers.getSetCookie().some(value=>value.startsWith('delli_session=')));
       const replay=await request(callback.pathname+callback.search,{headers:{Cookie:cookie}});assert.equal(replay.status,400);
     }
-    for(const destination of ['/','/?view=library']){
+    for(const destination of ['/','/?view=library','/?view=pros']){
       const {callback,cookie}=await start(destination);callback.searchParams.set('openid.mode','cancel');
       const response=await request(callback.pathname+callback.search,{headers:{Cookie:cookie,Accept:'text/html'}});
-      assert.equal(response.status,302);assert.equal(response.headers.get('location'),destination==='/'?'/?steam=failed':'/?view=library&steam=failed');
+      assert.equal(response.status,302);assert.equal(response.headers.get('location'),destination==='/'?'/?steam=failed':destination+'&steam=failed');
       assert.ok(response.headers.getSetCookie().some(value=>value.startsWith('delli_auth_state=;')));
       assert.ok(!response.headers.getSetCookie().some(value=>value.startsWith('delli_session=')));
     }

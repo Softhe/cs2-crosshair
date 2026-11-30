@@ -1719,6 +1719,16 @@
 .pros-selected-actions {
   margin-top: 6px;
 }
+/* Focused by script when a player is picked in one column, so the user lands on the details. */
+.pros-page .selected-crosshair h2:focus {
+  outline: none;
+}
+@media (max-width: 820px) {
+  /* The editor's padding leaves room for its sticky preview; the Pros page has none. */
+  html:has(.pros-page) {
+    scroll-padding-top: 16px;
+  }
+}
 @media (max-width: 540px) {
   .pros-role-filter {
     flex-basis: 100%;

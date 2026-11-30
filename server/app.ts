@@ -19,7 +19,9 @@ const SESSION_DAYS = 30,
   RENEW_BELOW_DAYS = 15,
   /** Sign-ins beyond this many end the account's oldest sessions. */
   MAX_SESSIONS_PER_ACCOUNT = 10;
-const signInReturn = (value: string | null) => (value === '/?view=library' ? '/?view=library' : '/');
+/** Pages a Steam sign-in may return to. Exact strings only, so no value can redirect elsewhere. */
+const SIGN_IN_RETURNS = new Set(['/?view=library', '/?view=pros']);
+const signInReturn = (value: string | null) => (value && SIGN_IN_RETURNS.has(value) ? value : '/');
 /** A storage failure: the request was fine, the service is not. Answered with 503 so clients retry. */
 class StoreUnavailable extends Error {}
 // Methods are looked up per call, so a store swapped or patched after creation is still guarded.

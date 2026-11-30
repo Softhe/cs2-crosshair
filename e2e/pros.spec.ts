@@ -69,3 +69,20 @@ test('Edit opens the pro crosshair in the editor; Save adds it to the library on
   await page.getByRole('button', { name: 'Preview donk', exact: true }).click();
   await expect(page.getByLabel('Selected crosshair code')).toHaveValue(code);
 });
+
+test('Steam sign-in from the Pros tab returns to it', async ({ page }) => {
+  await page.goto('/?view=pros');
+  const link = page.locator('header a.steam-sign-in');
+  await expect(link).toBeVisible();
+  expect(new URL((await link.getAttribute('href'))!, page.url()).searchParams.get('returnTo')).toBe('/?view=pros');
+});
+
+test('in one column, picking a player brings its details into view', async ({ page }, info) => {
+  test.skip(info.project.name !== 'mobile', 'The details sit beside the list on wide screens.');
+  await page.goto('/?view=pros');
+  await page.getByRole('button', { name: 'Preview ropz', exact: true }).click();
+  const heading = page.getByRole('heading', { name: 'ropz', level: 2 });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Save to library', exact: true })).toBeInViewport();
+});
