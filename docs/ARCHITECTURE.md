@@ -16,6 +16,7 @@ The site is a static React and TypeScript application built with Vite. The edito
 | `useUndo.ts` | Grouped undo history for crosshair edits |
 | `components/` | Header, toast, save panel, import bar, map preview, settings list, dialogs, export card, game-view options |
 | `LibraryView.tsx`, `SteamAccount.tsx`, `LegacyConverter.tsx` | Library view, Steam account menu, legacy converter panel |
+| `ProsView.tsx`, `pro-crosshairs.ts`, `pro-crosshairs.json` | Pro crosshairs tab (`?view=pros`, loaded on demand): search, role filter, paging, and the player list as CS2 share codes. Refresh the data with `npx tsx scripts/update-pro-crosshairs.ts`, which converts the source's old CSGO codes with the studio importer |
 | `model.ts` | Settings, validation, style visibility, presets, config commands, and aliases |
 | `codec.ts` | Current and legacy share-code decoding, encoding, and config parsing |
 | `converter.ts`, `vendor/sicc/` | Legacy CS:GO conversion using vendored MIT code |

@@ -2,7 +2,7 @@ import { Crosshair } from 'lucide-react';
 import type { useLibrarySync } from '../library-sync';
 import { SteamAccount } from '../SteamAccount';
 
-export type View = 'editor' | 'library';
+export type View = 'editor' | 'library' | 'pros';
 
 export function Header({ view, setView, favorites, onGuide, sync }: {
   view: View;
@@ -45,6 +45,14 @@ export function Header({ view, setView, favorites, onGuide, sync }: {
           Library
           <span className="count">{favorites}</span>
         </button>
+        <button
+          aria-label="Pro crosshairs"
+          className={view === 'pros' ? 'active' : ''}
+          aria-current={view === 'pros' ? 'page' : undefined}
+          onClick={() => setView('pros')}
+        >
+          Pros
+        </button>
         <button onClick={(event) => onGuide(event.currentTarget)}>Guide</button>
       </nav>
       <div className="header-actions">
@@ -53,7 +61,7 @@ export function Header({ view, setView, favorites, onGuide, sync }: {
           sessionState={sync.sessionState}
           status={sync.status}
           syncing={sync.syncing}
-          signIn={`${sync.signIn}?returnTo=${encodeURIComponent(view === 'library' ? '/?view=library' : '/')}`}
+          signIn={`${sync.signIn}?returnTo=${encodeURIComponent(view === 'editor' ? '/' : `/?view=${view}`)}`}
           view={view}
           onOpenLibrary={() => setView('library')}
           onRetry={sync.retry}

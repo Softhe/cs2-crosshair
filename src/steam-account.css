@@ -219,10 +219,11 @@
     justify-content: stretch;
   }
   .header .menu-nav button {
-    flex: 1;
+    /* Four tabs share a phone's width; size each to its label so longer ones are not clipped. */
+    flex: 1 1 auto;
     max-width: none !important;
     min-height: 44px;
-    padding: 7px 8px;
+    padding: 7px 4px;
     font-size: var(--text-xs);
   }
   .header .menu-nav button.active:after {
