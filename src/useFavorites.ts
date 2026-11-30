@@ -103,19 +103,49 @@ export function useFavorites({ s, alias, aliasError, setAlias, sync, notify, loa
       notify('This crosshair is already saved.', 'warning');
       return;
     }
-    const entry: Saved = { id: newId(), name: savedName.trim(), settings: { ...s }, alias: savedAlias, favorite: true, date: new Date().toISOString() };
-    // Another tab may have filled the library since this render; adding a 51st would push out the oldest favorite.
-    let full = false;
-    const saved = setLibrary((items) => {
-      full = items.filter((item) => item.favorite).length >= 50;
-      if (full) return items;
-      return limitLibrary([entry, ...items.filter((item) => item.favorite || settingsKey(item.settings) !== settingsKey(s))]);
-    });
-    if (full) notify('Your library has 50 favorites. Remove one before saving another.', 'warning');
-    else if (saved) {
-      setEditingId(entry.id);
+    const id = addFavorite(s, savedName.trim(), savedAlias);
+    if (id) {
+      setEditingId(id);
       notifySaved('Crosshair saved.');
-    } else notify('Crosshair could not be saved on this device. Export a backup or free browser storage.', 'error');
+    }
+  }
+
+  /** Save a crosshair from outside the editor (the pro list) under a name, without loading it. */
+  function saveNamed(name: string, settings: Settings) {
+    const same = library.find((item) => item.favorite && settingsKey(item.settings) === settingsKey(settings));
+    if (same) {
+      notify(`This crosshair is already saved as ${same.name}.`, 'warning');
+      return;
+    }
+    if (library.filter((item) => item.favorite).length >= 50) {
+      notify('Your library has 50 favorites. Remove one before saving another.', 'warning');
+      return;
+    }
+    if (addFavorite(settings, name, '')) notifySaved(`${name} saved to your library.`);
+  }
+
+  /**
+   * Add a favorite, replacing a history entry with the same settings. Returns the new id (the caller
+   * announces success), or null after telling the user why it failed.
+   */
+  function addFavorite(settings: Settings, name: string, entryAlias: string) {
+    const entry: Saved = { id: newId(), name, settings: { ...settings }, alias: entryAlias, favorite: true, date: new Date().toISOString() };
+    // Another tab may have saved the same crosshair, or filled the library, since this render. Check the
+    // merged library: a 51st favorite would push out the oldest one, and a duplicate would never be removed.
+    const key = settingsKey(settings);
+    let full = false;
+    let duplicate = undefined as Saved | undefined;
+    const saved = setLibrary((items) => {
+      duplicate = items.find((item) => item.favorite && settingsKey(item.settings) === key);
+      full = !duplicate && items.filter((item) => item.favorite).length >= 50;
+      if (duplicate || full) return items;
+      return limitLibrary([entry, ...items.filter((item) => item.favorite || settingsKey(item.settings) !== key)]);
+    });
+    if (duplicate) notify(`This crosshair is already saved as ${duplicate.name}.`, 'warning');
+    else if (full) notify('Your library has 50 favorites. Remove one before saving another.', 'warning');
+    else if (!saved) notify('Crosshair could not be saved on this device. Export a backup or free browser storage.', 'error');
+    else return entry.id;
+    return null;
   }
 
   function updateFavorite() {
@@ -145,6 +175,6 @@ export function useFavorites({ s, alias, aliasError, setAlias, sync, notify, loa
 
   return {
     savedName, setSavedName, setEditingId, currentFavorite, editingFavorite, saveSyncLabel,
-    remember, saveFavorite, updateFavorite, editSaved,
+    remember, saveFavorite, saveNamed, updateFavorite, editSaved,
   };
 }

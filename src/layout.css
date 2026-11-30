@@ -1678,3 +1678,59 @@
     margin-left: auto;
   }
 }
+
+/* Pro crosshairs (ProsView.tsx): the library layout with a role filter, player meta and paging. */
+.pros-role-filter {
+  flex: 0 0 170px;
+  display: flex;
+}
+.pros-role-filter .select {
+  flex: 1;
+  max-width: none;
+  display: flex;
+}
+.pros-role-filter .select-trigger {
+  min-height: 40px;
+  border-radius: 0;
+  font-size: var(--text-sm);
+}
+.pro-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.pro-selected-meta {
+  color: var(--muted);
+  margin: -10px 0 16px;
+}
+.pros-more {
+  margin-bottom: 14px;
+}
+.pros-source {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.pros-source a {
+  color: var(--accent);
+}
+.pros-selected-actions {
+  margin-top: 6px;
+}
+/* Focused by script when a player is picked in one column, so the user lands on the details. */
+.pros-page .selected-crosshair h2:focus {
+  outline: none;
+}
+@media (max-width: 820px) {
+  /* The editor's padding leaves room for its sticky preview; the Pros page has none. */
+  html:has(.pros-page) {
+    scroll-padding-top: 16px;
+  }
+}
+@media (max-width: 540px) {
+  .pros-role-filter {
+    flex-basis: 100%;
+  }
+}

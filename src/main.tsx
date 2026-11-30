@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ArrowUpDown, Crosshair, Copy, Download } from "lucide-react";
 import { studioStart, commands, safeAlias, type Settings } from "./model";
 import { encode } from "./codec";
 import { downloadConfig } from "./config-export";
 import { copyText } from "./clipboard";
-import { read, write, validateLibrary, type Saved } from "./storage";
+import { read, settingsKey, write, validateLibrary, type Saved } from "./storage";
 import { useLibrarySync } from "./library-sync";
 import { usePreferenceSync } from "./preference-sync";
 import { backupFile, BACKUP_MAX_BYTES, mergeBackup, parseBackup } from "./library-backup";
@@ -35,8 +35,13 @@ import "@fontsource/inter/latin-500.css";
 import "@fontsource/inter/latin-600.css";
 import "@fontsource/jetbrains-mono/latin-400.css";
 
-const viewFromUrl = (): View =>
-  new URLSearchParams(location.search).get("view") === "library" ? "library" : "editor";
+// The pro list carries ~1000 players' data; load it only when the tab opens.
+const ProsView = lazy(() => import("./ProsView"));
+
+const viewFromUrl = (): View => {
+  const view = new URLSearchParams(location.search).get("view");
+  return view === "library" || view === "pros" ? view : "editor";
+};
 
 function App() {
   const [start] = useState(initial);
@@ -99,7 +104,7 @@ function App() {
     if (next === view) return;
     setViewState(next);
     const url = new URL(location.href);
-    if (next === "library") url.searchParams.set("view", "library");
+    if (next !== "editor") url.searchParams.set("view", next);
     else url.searchParams.delete("view");
     history.pushState(null, "", url.pathname + url.search + url.hash);
   }
@@ -224,18 +229,36 @@ function App() {
     return url.toString();
   }
   const shareLink = () => shareLinkFor(s);
-  /** Download one library entry as a config named after it, with a matching alias when the name allows one. */
-  function exportSaved(item: Saved) {
-    let itemAlias = item.name.trim().replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48);
+  /** Download a named crosshair as a config named after it, with a matching alias when the name allows one. */
+  function exportNamed(name: string, settings: Settings) {
+    let itemAlias = name.trim().replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48);
     if (/^[0-9]/.test(itemAlias)) itemAlias = ("_" + itemAlias).slice(0, 48);
     try {
       safeAlias(itemAlias);
     } catch {
       itemAlias = "";
     }
-    download(downloadConfig(item.settings, itemAlias), itemAlias ? `crosshair_${itemAlias}.cfg` : "crosshair.cfg");
+    download(downloadConfig(settings, itemAlias), itemAlias ? `crosshair_${itemAlias}.cfg` : "crosshair.cfg");
     notify(itemAlias ? `Config downloaded as crosshair_${itemAlias}.cfg.` : "Config downloaded.", "success");
   }
+  /** Open a pro's crosshair in the editor as a fresh draft named after the player. */
+  function editNamed(name: string, settings: Settings) {
+    load(settings);
+    favorites.setEditingId(null);
+    // When these settings are already a favorite, the save panel describes that entry, so show its name
+    // (set here too, because the sync effect in useFavorites does not re-run if the editor already held them).
+    const key = settingsKey(settings);
+    favorites.setSavedName(library.find((item) => item.favorite && settingsKey(item.settings) === key)?.name ?? name);
+    favorites.remember(settings, name);
+    setView("editor");
+    window.scrollTo({ top: 0, behavior: "instant" });
+    notify(`${name}'s crosshair loaded.`);
+  }
+  const savedKeys = useMemo(
+    () => new Set(library.filter((item) => item.favorite).map((item) => settingsKey(item.settings))),
+    [library],
+  );
+
   async function restoreBackup(file: File) {
     try {
       if (file.size > BACKUP_MAX_BYTES) throw Error("Backup is too large.");
@@ -390,7 +413,7 @@ function App() {
           onLoad={favorites.editSaved}
           onCopy={(text, label) => void copy(text, label)}
           onCopyLink={(item) => void copy(shareLinkFor(item.settings), "Share link")}
-          onDownload={exportSaved}
+          onDownload={(item) => exportNamed(item.name, item.settings)}
           onBackup={() => download(backupFile(library), "delli-crosshair-library.json", "application/json")}
           onRestore={() => backupInput.current?.click()}
           notify={notify}
@@ -409,6 +432,18 @@ function App() {
           onSignOut={() => void sync.signOut()}
           signIn={sync.signIn}
         />
+      )}
+      {view === "pros" && (
+        <Suspense fallback={<main className="collection-page" aria-busy="true"><p className="section-note">Loading pro crosshairs…</p></main>}>
+          <ProsView
+            onCopy={(text, label) => void copy(text, label)}
+            onCopyLink={(settings) => void copy(shareLinkFor(settings), "Share link")}
+            onDownload={exportNamed}
+            onEdit={editNamed}
+            onSave={favorites.saveNamed}
+            savedKeys={savedKeys}
+          />
+        </Suspense>
       )}
       <footer className="site-footer">
         <p className="privacy-note">
