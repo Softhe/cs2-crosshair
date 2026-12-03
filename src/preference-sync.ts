@@ -12,6 +12,8 @@ const request = (path: string, options: RequestInit = {}) =>
 export function usePreferenceSync(owner: string | null, value: GameView, apply: (value: GameView) => void): PreferenceSyncStatus {
   const [status, setStatus] = useState<PreferenceSyncStatus>('local');
   const [loaded, setLoaded] = useState<string | null>(null);
+  /** The same as `loaded`, readable inside an in-flight load. */
+  const loadedRef = useRef<string | null>(null);
   const remote = useRef<string | null>(null), csrf = useRef(''), writing = useRef(false);
   /** A local change the account has not received yet, from the edit until its save succeeds. */
   const unsaved = useRef(false);
@@ -19,6 +21,7 @@ export function usePreferenceSync(owner: string | null, value: GameView, apply: 
   latest.current = { value, apply };
   useEffect(() => {
     setLoaded(null);
+    loadedRef.current = null;
     unsaved.current = false;
     if (!owner) {
       setStatus('local');
@@ -29,6 +32,8 @@ export function usePreferenceSync(owner: string | null, value: GameView, apply: 
       // A refresh while an edit waits to be saved would put the older account copy back over it.
       if (writing.current || unsaved.current) return;
       setStatus((current) => (current === 'synced' ? current : 'loading'));
+      // The local value when the request left: a different one on arrival means the user edited meanwhile.
+      const before = JSON.stringify(gameView(latest.current.value));
       try {
         const session = await (await request('/api/session')).json();
         if (session?.user?.steamId !== owner) throw Error('Session changed.');
@@ -37,11 +42,15 @@ export function usePreferenceSync(owner: string | null, value: GameView, apply: 
         if (!response.ok) throw Error('Preferences unavailable.');
         const stored = (await response.json())?.preferences;
         if (disposed || unsaved.current) return;
+        const edited = JSON.stringify(gameView(latest.current.value)) !== before;
+        if (edited && loadedRef.current === owner) return; // That edit has already been saved or is being saved.
         if (stored) {
           const view = validatePreferences(stored).gameView;
           remote.current = JSON.stringify(view);
-          if (JSON.stringify(latest.current.value) !== remote.current) latest.current.apply(view);
+          // An edit made during the first load is kept; the save effect then sends it.
+          if (!edited && JSON.stringify(latest.current.value) !== remote.current) latest.current.apply(view);
         } else remote.current = null;
+        loadedRef.current = owner;
         setLoaded(owner);
         setStatus(stored ? 'synced' : 'pending');
       } catch {

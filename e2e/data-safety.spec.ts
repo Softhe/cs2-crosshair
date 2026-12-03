@@ -96,5 +96,36 @@ test('library sync waits out Retry-After even when the window regains focus', as
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await page.waitForTimeout(1000);
+  expect(puts).toHaveLength(1);  // A reload must not forget the server's wait either.
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Library', exact: true })).toContainText('1');
+  await page.waitForTimeout(1000);
   expect(puts).toHaveLength(1);
+});
+
+test('a preference edit made while the account copy loads is kept and saved', async ({ page }) => {
+  const puts: unknown[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/**', async route => {
+    const request = route.request(), path = new URL(request.url()).pathname;
+    if (path === '/api/session') return route.fulfill({ json: signedIn });
+    if (path === '/api/library') return route.fulfill({ json: { revision: 0, entries: [] } });
+    if (path === '/api/preferences' && request.method() === 'PUT') {
+      puts.push(request.postDataJSON().preferences);
+      return route.fulfill({ json: { preferences: request.postDataJSON().preferences } });
+    }
+    await gate;
+    return route.fulfill({ json: { preferences: { gameView: { enabled: true, width: 1280, height: 1024, stretched: true } } } });
+  });
+  await page.addInitScript(() => localStorage.setItem('delli.v3.game-view',
+    JSON.stringify({ enabled: true, width: 1280, height: 1024, stretched: true })));
+  await page.goto('/');
+  await page.getByLabel('Preview options', { exact: true }).click();
+  const stretched = page.getByLabel('Stretched to fill the monitor');
+  await stretched.uncheck();
+  release();
+  await expect.poll(() => puts.length).toBe(1);
+  await expect(stretched).not.toBeChecked();
+  expect(puts[0]).toEqual({ gameView: { enabled: true, width: 1280, height: 1024, stretched: false } });
 });

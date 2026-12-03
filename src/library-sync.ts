@@ -121,6 +121,15 @@ export function mergeConflict(base: CloudEntry[], local: CloudEntry[], remote: C
     throw Error('Conflicting changes exceed the favorite limit. Your pending library is retained.');
   return out;
 }
+/** The server's 429 deadline per account, kept across reloads so a reload does not send before Retry-After. */
+const blockKey = (steamId: string) => 'sync-blocked.' + steamId;
+function storedBlock(steamId: string): number {
+  const until = read<unknown>(blockKey(steamId), 0);
+  return typeof until === 'number' && Number.isFinite(until) ? until : 0;
+}
+function storeBlock(steamId: string, until: number) {
+  write(blockKey(steamId), until);
+}
 export function queueKey(steamId: string) {
   if (!/^\d{17}$/.test(steamId)) throw Error('Invalid Steam account.');
   return 'steam-library.' + steamId;
@@ -220,7 +229,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
   }
   /** `sessionChecked`: the caller has just confirmed this account's session and CSRF token, so the pass skips that request. */
   async function synchronize(id: string, epoch: number, sessionChecked = false) {
-    const wait = blockedUntil.current - Date.now();
+    const wait = Math.max(blockedUntil.current, storedBlock(id)) - Date.now();
     if (wait > 0) {
       // Focus, reconnect or an edit during the server's wait: keep the queue and the one scheduled retry.
       if (generation.current === epoch) fail(new SyncRateLimitError(Math.ceil(wait / 1000)));
@@ -277,6 +286,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         if (JSON.stringify(q.entries) === JSON.stringify(q.base.entries)) {
           clearTimeout(retryTimer.current);
           outages.current = 0;
+          if (blockedUntil.current) storeBlock(id, 0);
           blockedUntil.current = 0;
           setError(null);
           setStatus('synced');
@@ -330,6 +340,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         if (cause instanceof SyncRateLimitError) {
           const delay = Math.min(cause.retryAfterSeconds, 3600) * 1000;
           blockedUntil.current = Date.now() + delay;
+          storeBlock(id, blockedUntil.current);
           scheduleRetry(id, delay);
         }
         // An outage is not the user's to fix: keep the queue and retry with a growing pause.

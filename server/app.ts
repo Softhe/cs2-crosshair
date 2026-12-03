@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { createReadStream, statSync, type Stats } from 'node:fs';
+import { pipeline } from 'node:stream';
 import { resolve, sep, extname } from 'node:path';
 import type { Store } from './store.js';
 import { validateSettings } from '../src/model.js';
@@ -466,9 +467,8 @@ export function createHandler(options: Options = {}) {
         res.end();
         return;
       }
-      createReadStream(file)
-        .on('error', () => res.destroy())
-        .pipe(res);
+      // pipeline closes the file when the client disconnects early, not only at the end or on a read error.
+      pipeline(createReadStream(file), res, () => {});
     } catch (error) {
       if (
         req.method === 'GET' &&

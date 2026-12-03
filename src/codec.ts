@@ -1,5 +1,5 @@
 import { convertLegacy, COMMUNITY_MODEL_VERSION } from './converter';
-import { defaults, fitSetting, validateSettings, sameCodeSettings, type Settings } from './model';
+import { defaults, fitSetting, validateSettings, type Settings } from './model';
 import { assignedName, LEGACY_ONLY_CVARS, normalizeCode, statements } from './import-detect';
 
 // CS2 1.41.8.8. Byte layout verified against codes exported by the game.
@@ -63,7 +63,8 @@ export function decode(input: string, legacyHeight=1080, base: Settings=defaults
       let raw: unknown;
       try{ raw=JSON.parse(complete); }catch{ throw Error("The link's settings are not valid JSON."); }
       const settings=validateSettings(raw);
-      if(parsed&&!sameCodeSettings(settings,parsed.settings))throw Error('The link contains conflicting crosshair settings.');
+      // Compare what the code stores, so float noise (0.30000000000000004) that encodes identically is not a conflict.
+      if(parsed&&encode(settings)!==encode(parsed.settings))throw Error('The link contains conflicting crosshair settings.');
       return {settings,legacy:parsed?.legacy??false,note:parsed?.note,warnings:parsed?.warnings};
     }
     return parsed!;

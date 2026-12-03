@@ -4,3 +4,4 @@ test('share links decode complete settings and reject conflicting code metadata'
 test('share links reject nested URLs instead of recursively decoding them',()=>{assert.throws(()=>decode('https://delli.cc/?code='+encodeURIComponent('https://delli.cc/?code=invalid')),/supported crosshair code/);});
 
 test('share links with malformed JSON settings fail with a clear message',()=>{const url=new URL('https://delli.cc/');url.searchParams.set('code',encode(defaults));url.searchParams.set('settings','{bad json');assert.throws(()=>decode(url.toString()),/not valid JSON/);});
+test('share links accept float noise that encodes to the same code',()=>{const settings={...defaults,cl_ironsight_dot_scale:0.3};const url=new URL('https://delli.cc/');url.searchParams.set('code',encode(settings));url.searchParams.set('settings',JSON.stringify({...settings,cl_ironsight_dot_scale:0.1+0.2}));assert.equal(decode(url.toString()).settings.cl_ironsight_dot_scale,0.1+0.2);});
