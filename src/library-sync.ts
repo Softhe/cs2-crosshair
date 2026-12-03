@@ -32,6 +32,14 @@ export function syncErrorMessage(error: unknown): string {
 export function persistGuest(entries: Saved[]): void {
   if (!write('library', entries)) throw new LibraryStorageError();
 }
+/** The guest library as stored now, which another tab may have changed since this one last rendered. */
+export function storedGuest(fallback: Saved[]): Saved[] {
+  try {
+    return validateLibrary(read('library', fallback));
+  } catch {
+    return fallback;
+  }
+}
 export function hasUnmergedGuestFavorites(guest: Saved[], account: Saved[]): boolean {
   const keys = new Set(account.filter((e) => e.favorite).map((e) => settingsKey(e.settings)));
   return guest.some((e) => e.favorite && !keys.has(settingsKey(e.settings)));
@@ -200,7 +208,9 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
     busy = useRef(false),
     rerun = useRef(false),
     retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
-    outages = useRef(0);
+    outages = useRef(0),
+    /** Epoch ms before which the server refused more syncs (429 Retry-After). Every trigger honors it, not just the timer. */
+    blockedUntil = useRef(0);
   const publish = (q: Queue) => setAccountLibrary([...saved(q.entries), ...q.history]);
   function scheduleRetry(id: string, delayMs: number) {
     clearTimeout(retryTimer.current);
@@ -208,7 +218,15 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       if (active.current === id) void synchronize(id, generation.current);
     }, delayMs);
   }
-  async function synchronize(id: string, epoch: number) {
+  /** `sessionChecked`: the caller has just confirmed this account's session and CSRF token, so the pass skips that request. */
+  async function synchronize(id: string, epoch: number, sessionChecked = false) {
+    const wait = blockedUntil.current - Date.now();
+    if (wait > 0) {
+      // Focus, reconnect or an edit during the server's wait: keep the queue and the one scheduled retry.
+      if (generation.current === epoch) fail(new SyncRateLimitError(Math.ceil(wait / 1000)));
+      scheduleRetry(id, wait);
+      return false;
+    }
     // A request that arrives mid-sync (another tab's storage event, a retry) runs once the current pass ends instead of being dropped.
     if (busy.current) {
       rerun.current = true;
@@ -218,22 +236,24 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
     rerun.current = false;
     setSyncing(true);
     try {
-      const sessionResponse = await fetchLibrary('/api/session', { credentials: 'same-origin' });
-      if (!sessionResponse.ok) throw Error('Session unavailable.');
-      const session = await sessionResponse.json();
-      if (generation.current !== epoch || active.current !== id) return;
-      if (session.user?.steamId !== id) {
-        generation.current++;
-        active.current = null;
-        queue.current = null;
-        setUser(null);
-        setAccountLibrary([]);
-        setSyncing(false);
-        setStatus('loading');
-        setTick((t) => t + 1);
-        return;
+      if (!sessionChecked) {
+        const sessionResponse = await fetchLibrary('/api/session', { credentials: 'same-origin' });
+        if (!sessionResponse.ok) throw Error('Session unavailable.');
+        const session = await sessionResponse.json();
+        if (generation.current !== epoch || active.current !== id) return;
+        if (session.user?.steamId !== id) {
+          generation.current++;
+          active.current = null;
+          queue.current = null;
+          setUser(null);
+          setAccountLibrary([]);
+          setSyncing(false);
+          setStatus('loading');
+          setTick((t) => t + 1);
+          return;
+        }
+        csrf.current = session.csrfToken;
       }
-      csrf.current = session.csrfToken;
       const response = await fetchLibrary('/api/library', {
         credentials: 'same-origin',
         headers: { 'X-CSRF-Token': csrf.current },
@@ -257,6 +277,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         if (JSON.stringify(q.entries) === JSON.stringify(q.base.entries)) {
           clearTimeout(retryTimer.current);
           outages.current = 0;
+          blockedUntil.current = 0;
           setError(null);
           setStatus('synced');
           return true;
@@ -306,7 +327,11 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
     } catch (cause) {
       if (generation.current === epoch) {
         fail(cause);
-        if (cause instanceof SyncRateLimitError) scheduleRetry(id, Math.min(cause.retryAfterSeconds, 3600) * 1000);
+        if (cause instanceof SyncRateLimitError) {
+          const delay = Math.min(cause.retryAfterSeconds, 3600) * 1000;
+          blockedUntil.current = Date.now() + delay;
+          scheduleRetry(id, delay);
+        }
         // An outage is not the user's to fix: keep the queue and retry with a growing pause.
         else if (cause instanceof SyncUnavailableError)
           scheduleRetry(id, outageRetryMs(++outages.current, cause.retryAfterSeconds));
@@ -366,7 +391,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
             return;
           }
           setAccountLibrary(queue.current ? [...saved(queue.current.entries), ...queue.current.history] : []);
-          await synchronize(id, epoch);
+          await synchronize(id, epoch, true);
         } else {
           active.current = null;
           queue.current = null;
@@ -399,6 +424,13 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       retry();
     };
     const changed = (event: StorageEvent) => {
+      // A guest save in another tab: show it here too, so this tab's next save builds on it.
+      if (!active.current && (event.key === 'delli.v3.library' || event.key === null)) {
+        const latest = storedGuest(guestRef.current);
+        guestRef.current = latest;
+        setGuestLibrary(latest);
+        return;
+      }
       if (active.current && event.key === 'delli.v3.' + queueKey(active.current)) {
         generation.current++;
         try {
@@ -431,7 +463,8 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
     const id = active.current;
     if (!id) {
       try {
-        const previous = guestRef.current;
+        // Build on what is stored, not this tab's copy: another tab may have saved since.
+        const previous = storedGuest(guestRef.current);
         const next = typeof update === 'function' ? update(previous) : update;
         persistGuest(next);
         guestRef.current = next;
@@ -462,7 +495,8 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       const next = typeof update === 'function' ? update(previous) : update;
       const entries = cloudFavorites(next);
       // The server rejects more than 50 favorites; queuing them would leave sync failing on every retry.
-      if (entries.length > 50) throw Error('Your library is at the 50 favorite limit. Remove a favorite first.');
+      if (entries.length > 50)
+        throw Error('Your library is at the 50 favorite limit. Remove a favorite first.');
       const updated = {
         ...q,
         entries,

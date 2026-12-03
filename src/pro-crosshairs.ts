@@ -7,10 +7,8 @@ export type ProCrosshair = {
   slug: string;
   team: string;
   role: string;
-  /** CS2 share code. */
+  /** CS2 share code. The source's original (old CSGO) code is in scripts/pro-crosshair-sources.json, outside the app bundle. */
   code: string;
-  /** The code as the source publishes it (an old CSGO code), kept so the data can be re-converted. */
-  sourceCode: string;
 };
 export type ProCrosshairData = { source: string; updated: string; players: ProCrosshair[] };
 

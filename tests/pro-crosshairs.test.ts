@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { decode, encode } from '../src/codec';
 import { filterPros, proSettings, roleList, type ProCrosshair, type ProCrosshairData } from '../src/pro-crosshairs';
 import data from '../src/pro-crosshairs.json';
+import sources from '../scripts/pro-crosshair-sources.json';
 
 const { players } = data as ProCrosshairData;
 
@@ -17,7 +18,9 @@ test('every pro entry carries a CS2 share code that round-trips', () => {
 });
 
 test('stored CS2 codes match a fresh conversion of the source code', () => {
-  for (const pro of players) assert.equal(encode(decode(pro.sourceCode).settings), pro.code, pro.player);
+  const codes: Record<string, string> = sources.codes;
+  assert.equal(Object.keys(codes).length, players.length);
+  for (const pro of players) assert.equal(encode(decode(codes[pro.slug]!).settings), pro.code, pro.player);
 });
 
 test('pro slugs are unique and every entry has a name', () => {
@@ -26,10 +29,10 @@ test('pro slugs are unique and every entry has a name', () => {
 });
 
 const sample: ProCrosshair[] = [
-  { player: 'Gnøffe', slug: 'gnoffe', team: 'Team A', role: 'Rifler', code: '', sourceCode: '' },
-  { player: 'zywoo', slug: 'zywoo', team: 'Team Vitality', role: 'AWPer', code: '', sourceCode: '' },
-  { player: 'coachy', slug: 'coachy', team: 'Vitality Academy', role: 'Coach', code: '', sourceCode: '' },
-  { player: 'odd', slug: 'odd', team: 'Team B', role: 'Support', code: '', sourceCode: '' },
+  { player: 'Gnøffe', slug: 'gnoffe', team: 'Team A', role: 'Rifler', code: '' },
+  { player: 'zywoo', slug: 'zywoo', team: 'Team Vitality', role: 'AWPer', code: '' },
+  { player: 'coachy', slug: 'coachy', team: 'Vitality Academy', role: 'Coach', code: '' },
+  { player: 'odd', slug: 'odd', team: 'Team B', role: 'Support', code: '' },
 ];
 
 test('pro search matches nickname or team, ignoring case and accents, within a role', () => {
