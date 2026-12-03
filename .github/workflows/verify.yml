@@ -46,6 +46,9 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e -- --project=desktop --reporter=html
+      # Real HTTP, sessions and SQLite behind the built app (Steam verification simulated).
+      - run: npm run build
+      - run: npm run verify:library-fullstack
       - uses: actions/upload-artifact@v7
         if: always()
         with:

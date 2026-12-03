@@ -8,7 +8,7 @@ import { copyText } from "./clipboard";
 import { read, settingsKey, write, validateLibrary, type Saved } from "./storage";
 import { useLibrarySync } from "./library-sync";
 import { usePreferenceSync } from "./preference-sync";
-import { backupFile, BACKUP_MAX_BYTES, mergeBackup, parseBackup } from "./library-backup";
+import { backupFile, BACKUP_MAX_BYTES, backupMergeMessage, mergeBackupDetails, parseBackup, type BackupMerge } from "./library-backup";
 import { LibraryView } from "./LibraryView";
 import { download, initial, message } from "./startup";
 import { useUndo } from "./useUndo";
@@ -275,9 +275,16 @@ function App() {
     } catch (error) {
       throw Error(error instanceof SyntaxError ? "This backup is not valid JSON." : message(error));
     }
-    if (!setLibrary((prev) => mergeBackup(prev, entries)))
+    let result: BackupMerge | undefined;
+    if (
+      !setLibrary((prev) => {
+        result = mergeBackupDetails(prev, entries);
+        return result.library;
+      })
+    )
       throw Error("Backup could not be saved. Free browser storage and try again.");
-    notify("Backup merged. Existing entries were retained within library limits.", "success");
+    const report = backupMergeMessage(result!);
+    notify(report.text, report.tone);
   }
 
   useEffect(() => {
@@ -305,7 +312,8 @@ function App() {
   const validPath =
     location.pathname === "/" ||
     location.pathname === "/custom" ||
-    (/^\/(CS[A-Za-z0-9]{44}|CSGO(-[A-Za-z0-9]{5}){5})$/.test(location.pathname) && !start.error);
+    // Chat apps and phones lower-case the prefix of a pasted link.
+    (/^\/(CS[A-Za-z0-9]{44}|CSGO(-[A-Za-z0-9]{5}){5})$/i.test(location.pathname) && !start.error);
   useEffect(() => {
     const url = new URL(location.href);
     const legacyPath = url.pathname === "/custom";

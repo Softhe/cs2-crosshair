@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { createReadStream, statSync, type Stats } from 'node:fs';
+import { pipeline } from 'node:stream';
 import { resolve, sep, extname } from 'node:path';
 import type { Store } from './store.js';
 import { validateSettings } from '../src/model.js';
@@ -428,17 +429,21 @@ export function createHandler(options: Options = {}) {
         res.end();
         return;
       }
+      let stats: Stats | undefined;
       try {
-        if (!statSync(file).isFile()) file = resolve(dist, 'index.html');
+        stats = statSync(file);
+        if (!stats.isFile()) stats = undefined;
       } catch {
         if (extname(file)) {
           res.writeHead(404);
           res.end();
           return;
         }
-        file = resolve(dist, 'index.html');
       }
-      const content = readFileSync(file);
+      if (!stats) {
+        file = resolve(dist, 'index.html');
+        stats = statSync(file);
+      }
       const mime: Record<string, string> = {
         '.html': 'text/html; charset=utf-8',
         '.js': 'text/javascript; charset=utf-8',
@@ -455,8 +460,15 @@ export function createHandler(options: Options = {}) {
         ...securityHeaders,
         'Content-Type': mime[extname(file)] ?? 'application/octet-stream',
         'Cache-Control': extname(file) === '.html' ? 'no-cache' : 'public, max-age=3600',
+        'Content-Length': stats.size,
       });
-      res.end(req.method === 'HEAD' ? undefined : content);
+      // HEAD needs only the headers; GET streams so large map images are not read into memory per request.
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      // pipeline closes the file when the client disconnects early, not only at the end or on a read error.
+      pipeline(createReadStream(file), res, () => {});
     } catch (error) {
       if (
         req.method === 'GET' &&

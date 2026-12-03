@@ -1,4 +1,4 @@
-import { decode, encode } from './codec';
+import { decode } from './codec';
 import { studioStart, validateSettings, type Settings } from './model';
 import { read } from './storage';
 
@@ -6,37 +6,31 @@ export function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong.';
 }
 
+/** The saved work in progress, without the warning that each session starts with off. */
+function savedDraft(): Settings {
+  let draft: Settings;
+  try {
+    draft = validateSettings(read('draft', studioStart));
+  } catch {
+    // A stale or corrupt local draft is not the user's link error: start from defaults quietly.
+    draft = studioStart;
+  }
+  return { ...draft, cl_crosshair_friendly_warning: 0 };
+}
+
 /** The crosshair the studio opens with: a shared link, else the saved draft, else the studio start. */
 export function initial(): { settings: Settings; error?: string; note?: string } {
+  const params = new URLSearchParams(location.search);
+  const linked =
+    !!(params.get('code') || params.get('crosshair') || params.get('settings')) || /^\/cs/i.test(location.pathname);
+  if (!linked) return { settings: savedDraft() };
   try {
-    const params = new URLSearchParams(location.search);
-    const code =
-      params.get('code') ??
-      params.get('crosshair') ??
-      (location.pathname.startsWith('/CS') ? location.pathname.slice(1) : null);
-    if (code) {
-      const result = decode(code);
-      const complete = params.get('settings');
-      if (complete) {
-        const full = validateSettings(JSON.parse(complete));
-        if (encode(full) !== encode(result.settings))
-          throw Error('The link contains conflicting crosshair settings.');
-        return { settings: full, note: result.note };
-      }
-      return { settings: result.settings, note: result.note };
-    }
-    const full = params.get('settings');
-    if (full) return { settings: validateSettings(JSON.parse(full)) };
-    let draft: Settings;
-    try {
-      draft = validateSettings(read('draft', studioStart));
-    } catch {
-      // A stale or corrupt local draft is not the user's link error: start from defaults quietly.
-      draft = studioStart;
-    }
-    return { settings: { ...draft, cl_crosshair_friendly_warning: 0 } };
+    // The importer's link decoder, so opening a link and pasting it give the same crosshair.
+    const result = decode(location.href);
+    return { settings: result.settings, note: result.note };
   } catch (error) {
-    return { settings: { ...studioStart }, error: message(error) };
+    // A broken link must not replace the work in progress, which autosave would otherwise overwrite.
+    return { settings: savedDraft(), error: message(error) };
   }
 }
 
