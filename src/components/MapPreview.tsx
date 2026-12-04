@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -12,8 +12,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { Preview } from "../Preview";
-import type { Settings } from "../model";
-import type { PreviewMode } from "../preview-geometry";
+import { styles, type Settings } from "../model";
+import { motionEligible, type PreviewMode } from "../preview-geometry";
 import { paintRasterFrame, type RasterFrame, type RenderStatus } from "../preview-renderer";
 import type { GameView } from "../preferences";
 import type { PreferenceSyncStatus } from "../preference-sync";
@@ -97,19 +97,11 @@ export function MapPreview({
   // A crosshair too large for the preview is drawn smaller; say so instead of leaving the zoom label wrong.
   const shown = previewStatus.magnification ?? zoom, fitted = shown < zoom - 1e-6;
   const optionsRef = useRef<HTMLDetailsElement>(null);
-  const detailRef = useRef<HTMLCanvasElement>(null), rasterRef = useRef<RasterFrame | null>(null);
+  const detailRef = useRef<HTMLCanvasElement>(null);
   const [detailClipped, setDetailClipped] = useState(false);
   const paintDetail = useCallback((frame: RasterFrame) => {
-    rasterRef.current = frame;
     if (detailRef.current) setDetailClipped(paintRasterFrame(frame, detailRef.current, 4));
   }, []);
-  useEffect(() => {
-    const canvas = detailRef.current;
-    if (!canvas) return;
-    const resize = new ResizeObserver(() => { if (rasterRef.current) paintDetail(rasterRef.current); });
-    resize.observe(canvas);
-    return () => resize.disconnect();
-  }, [paintDetail]);
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {
       const options = optionsRef.current;
@@ -149,6 +141,40 @@ export function MapPreview({
           {n}×
         </button>
       ))}
+    </div>
+  );
+  // A valid export can still draw nothing; say which setting hides it instead of showing a bare map.
+  const colorAlpha = previewMode === "crosshair" || s.cl_ironsight_usecrosshaircolor ? s.cl_crosshaircolor_a : 255;
+  const outlineShown = previewMode === "crosshair" && s.cl_crosshair_drawoutline !== 0 && s.cl_crosshairoutline_a > 0;
+  const emptyNotice = previewStatus.empty && (
+    <div className="fit-note empty-note" role="status">
+      {colorAlpha === 0 && !outlineShown
+        ? "Opacity is 0, so this crosshair is invisible. Raise Opacity under Color to see it."
+        : "These settings draw no visible pixels. Check Opacity, Length and Center Dot."}
+    </div>
+  );
+  // Motion only exists for dynamic styles and Follow Recoil; explain a button that would otherwise do nothing.
+  const motionHintId = useId();
+  const motionHint = previewMode === "crosshair" && !motionEligible(s, previewMode)
+    ? [0, 1, 7].includes(s.cl_crosshairstyle)
+      ? "Dynamic Spread Limit is 0, so this crosshair stays still. Raise it or turn on Follow Recoil to see motion."
+      : `${styles.find(([id]) => id === s.cl_crosshairstyle)?.[1] ?? "This style"} stays still in game. Turn on Follow Recoil or choose a dynamic style to see motion.`
+    : null;
+  const sizeNotice = previewStatus.clipped ? (
+    <div className="clipping-warning" role="status">
+      <AlertTriangle size={16} />
+      <span>This crosshair is too large to preview completely.</span>
+    </div>
+  ) : fitted && (
+    <div className="fit-note" role="status">
+      Too large for {zoom}×, so it is shown at {Number(shown.toFixed(2))}× to fit.
+    </div>
+  );
+  // Both can apply at once: a large crosshair that is also invisible.
+  const notices = (sizeNotice || emptyNotice) && (
+    <div className="preview-notices">
+      {sizeNotice}
+      {emptyNotice}
     </div>
   );
   return (
@@ -203,14 +229,18 @@ export function MapPreview({
               <option value="crosshair">Crosshair</option>
               <option value="scope">Scope dot</option>
             </select>
-            <button
-              className="dynamic-button"
-              aria-pressed={dynamic}
-              onClick={() => setDynamic(!dynamic)}
-            >
-              {dynamic ? <Pause size={14} /> : <Play size={14} />}{" "}
-              {dynamic ? "Stop" : "Start"} dynamic preview
-            </button>
+            {previewMode === "crosshair" && (
+              <button
+                className="dynamic-button"
+                aria-pressed={dynamic}
+                aria-describedby={motionHint ? motionHintId : undefined}
+                onClick={() => setDynamic(!dynamic)}
+              >
+                {dynamic ? <Pause size={14} /> : <Play size={14} />}{" "}
+                {dynamic ? "Stop" : "Start"} dynamic preview
+              </button>
+            )}
+            {motionHint && <small id={motionHintId} className="motion-hint">{motionHint}</small>}
 
             <div className="preview-caption">
               <span>Estimated preview. Verify the final crosshair in CS2.</span>
@@ -231,7 +261,7 @@ export function MapPreview({
       >
         <div className="map-label">
           <span>{mapNames[map]}</span>
-          <small>Crosshair preview</small>
+          <small>{previewMode === "scope" ? "Scope dot preview" : "Crosshair preview"}</small>
         </div>
         <Preview
           settings={s}
@@ -243,6 +273,7 @@ export function MapPreview({
           fit
           paused={modal !== null}
           onStatus={setPreviewStatus}
+          detailCanvas={detailRef}
           onFrame={paintDetail}
         />
         <button
@@ -272,6 +303,7 @@ export function MapPreview({
             </button>
           </div>
         )}
+        {fullscreen && notices}
         <div className="detail-preview">
           <span>
             {detailClipped ? "4× detail · cropped" : "4× detail"}
@@ -300,16 +332,7 @@ export function MapPreview({
           </div>
         </div>
       </div>
-      {previewStatus.clipped ? (
-        <div className="clipping-warning" role="status">
-          <AlertTriangle size={16} />
-          <span>This crosshair is too large to preview completely.</span>
-        </div>
-      ) : fitted && (
-        <div className="fit-note" role="status">
-          Too large for {zoom}×, so it is shown at {Number(shown.toFixed(2))}× to fit.
-        </div>
-      )}
+      {!fullscreen && notices}
     </section>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { UpdateLibrary } from './library-sync';
 import { Bookmark, Copy, Download, Link, Pencil, Search, Star, Trash2, Upload } from 'lucide-react';
+import { useCollectionDetail } from './useCollectionDetail';
 import { Preview } from './Preview';
 import { SteamMark } from './SteamAccount';
 import { encode } from './codec';
@@ -30,6 +31,7 @@ type Props = {
   signIn: string;
 };
 export function LibraryView(p: Props) {
+  const { detailHeading, revealDetail } = useCollectionDetail();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('favorites');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -216,7 +218,7 @@ export function LibraryView(p: Props) {
                   className="library-preview"
                   aria-label={`Preview ${item.name}`}
                   aria-pressed={selected?.id === item.id}
-                  onClick={() => setSelectedId(item.id)}
+                  onClick={() => { setSelectedId(item.id); revealDetail(); }}
                 >
                   <Preview settings={item.settings} zoom={2} decorative fit />
                 </button>
@@ -335,7 +337,7 @@ export function LibraryView(p: Props) {
         <section className="selected-crosshair" aria-label="Selected crosshair">
           {selected ? (
             <>
-              <h2>{selected.name}</h2>
+              <h2 ref={detailHeading} tabIndex={-1}>{selected.name}</h2>
               <div className="collection-map">
                 <Preview settings={selected.settings} zoom={2} fit paused />
               </div>

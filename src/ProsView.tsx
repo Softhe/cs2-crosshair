@@ -1,14 +1,12 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { Copy, Download, Link, Pencil, Search, Star, Users } from 'lucide-react';
+import { useCollectionDetail } from './useCollectionDetail';
 import { Preview } from './Preview';
 import { Select } from './components/Choice';
 import type { Settings } from './model';
 import { settingsKey } from './storage';
 import { ALL_ROLES, filterPros, proSettings, roleList, type ProCrosshair } from './pro-crosshairs';
 import data from './pro-crosshairs.json';
-
-/** Below this width the detail panel sits under the list (style.css `.collection-layout`). */
-const SINGLE_COLUMN = '(max-width: 820px)';
 
 /** Rows drawn at a time. Each row has its own canvas, so the full list of ~1000 is not drawn at once. */
 export const PAGE_SIZE = 40;
@@ -41,19 +39,7 @@ export default function ProsView(p: Props) {
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   // Typing filters ~1000 rows; deferring keeps the field responsive on slow phones.
   const query = useDeferredValue(search);
-  // In one column the details are below the whole list; picking a player takes the user to them.
-  const detailHeading = useRef<HTMLHeadingElement>(null);
-  const [reveal, setReveal] = useState(0);
-  useEffect(() => {
-    if (!reveal || !matchMedia(SINGLE_COLUMN).matches) return;
-    const heading = detailHeading.current;
-    if (!heading) return;
-    heading.scrollIntoView({
-      block: 'start',
-      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-    });
-    heading.focus({ preventScroll: true });
-  }, [reveal]);
+  const { detailHeading, revealDetail } = useCollectionDetail();
   const visible = useMemo(() => filterPros(players, query, roles[role - 1] ?? null), [query, role]);
   const selected = visible.find((pro) => pro.slug === selectedSlug) ?? players.find((pro) => pro.slug === selectedSlug) ?? visible[0];
   const selectedSettings = selected ? proSettings(selected) : null;
@@ -117,7 +103,7 @@ export default function ProsView(p: Props) {
                     aria-pressed={selected?.slug === pro.slug}
                     onClick={() => {
                       setSelectedSlug(pro.slug);
-                      setReveal((n) => n + 1);
+                      revealDetail();
                     }}
                   >
                     {settings && <Preview settings={settings} zoom={2} decorative fit />}
