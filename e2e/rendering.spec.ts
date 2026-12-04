@@ -156,3 +156,34 @@ test('canvas context failure provides an export-safe fallback', async ({ page })
     await expect(page.getByText('Canvas rendering is unavailable. Settings can still be exported.').first()).toBeVisible();
     await expect(page.getByLabel('Crosshair code or config')).toHaveAttribute('data-current-code',/^CS/);
 });
+
+test('small scope dots remain visible independently of hip-fire thickness', async ({page}) => {
+    for (const thickness of [1, 2]) {
+        await load(page, {cl_crosshair_thickness: thickness, cl_ironsight_dot_scale: .1});
+        await openPreviewOptions(page);
+        await page.getByLabel('Preview mode').selectOption('scope');
+        await expect(page.locator('.map-label small')).toHaveText('Scope dot preview');
+        // A disc of radius .15 covers about 7% of its center pixel.
+        await expect.poll(() => stats(page)).toMatchObject({count: 1, max: 18});
+    }
+});
+
+test('an invisible crosshair explains which setting hides it', async ({ page }) => {
+    await load(page, {cl_crosshairstyle: 4, cl_crosshaircolor_a: 0, cl_crosshair_drawoutline: 0});
+    await expect(page.locator('.empty-note')).toContainText('Opacity is 0');
+    await load(page, {cl_crosshairstyle: 4, cl_crosshaircolor_a: 0, cl_crosshair_drawoutline: 1});
+    // The outline alone still draws, so nothing needs explaining.
+    await expect(page.locator('.empty-note')).toHaveCount(0);
+});
+
+test('the motion control explains static styles and is absent for the scope dot', async ({ page }) => {
+    await load(page, {cl_crosshairstyle: 4, cl_crosshair_recoil: 0});
+    await openPreviewOptions(page);
+    const start = page.getByRole('button', {name: 'Start Dynamic Preview'});
+    await expect(start).toHaveAccessibleDescription(/Static Cross stays still in game/);
+    await page.getByLabel('Preview mode').selectOption('scope');
+    await expect(start).toHaveCount(0);
+    await load(page, {cl_crosshairstyle: 2});
+    await openPreviewOptions(page);
+    await expect(page.getByRole('button', {name: 'Start Dynamic Preview'})).not.toHaveAccessibleDescription(/./);
+});

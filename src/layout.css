@@ -1734,3 +1734,21 @@
     flex-basis: 100%;
   }
 }
+
+.map-preview:fullscreen > :is(.clipping-warning, .fit-note) {
+  position: absolute;
+  top: 72px;
+  right: 12px;
+  max-width: calc(100% - 24px);
+  z-index: 4;
+  border-radius: var(--radius-sm);
+}
+
+.preview-options-panel .motion-hint {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+.empty-note {
+  color: var(--warning);
+}

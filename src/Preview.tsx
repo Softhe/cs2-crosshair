@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { styles, type Settings } from './model';
 import { motionEligible, previewGeometry, renderingSettings, renderingKeys, type Geometry, type PreviewMode, type RenderingSettings } from './preview-geometry';
 import { createPreviewRenderer, fitScale, type RenderStatus, type RasterFrame } from './preview-renderer';
@@ -17,9 +17,10 @@ type Props = {
     decorative?: boolean;
     paused?: boolean;
     onStatus?: (status: RenderStatus) => void;
+    detailCanvas?: RefObject<HTMLCanvasElement | null>;
     onFrame?: (frame: RasterFrame) => void;
 };
-export function Preview({ settings, zoom = 1, targetHeight, stretch = unstretched, dynamic = false, mode = 'crosshair', fit = false, decorative = false, paused = false, onStatus, onFrame }: Props) {
+export function Preview({ settings, zoom = 1, targetHeight, stretch = unstretched, dynamic = false, mode = 'crosshair', fit = false, decorative = false, paused = false, detailCanvas, onStatus, onFrame }: Props) {
     const ref = useRef<HTMLCanvasElement>(null), description = useId(), [unavailable, setUnavailable] = useState(false);
     const settingsKey = JSON.stringify([...renderingKeys.map(key => settings[key]),targetHeight?settings.cl_crosshair_screen_height:null]);
     // Extracted visual settings, cached on settingsKey so the rAF loop reuses one
@@ -43,7 +44,7 @@ export function Preview({ settings, zoom = 1, targetHeight, stretch = unstretche
         }
         let render: ReturnType<typeof createPreviewRenderer>;
         try {
-            render = createPreviewRenderer(canvas, context);
+            render = createPreviewRenderer(canvas, context, !!detailCanvas);
         }
         catch {
             setUnavailable(true);
@@ -116,11 +117,21 @@ export function Preview({ settings, zoom = 1, targetHeight, stretch = unstretche
                 // magnification, or rasterizes directly at the fitted scale when even 1× is too large.
                 let magnification = scale / baseScale, drawScale = scale;
                 if (p.fit && magnification >= 1) drawScale = baseScale * (magnification = Math.floor(magnification + 1e-6));
-                const status = { ...render(geometry, p.settings, p.mode, drawScale, Math.max(1, magnification), p.stretch), magnification };
+                // Below native size, the map has its own fitted raster. The inset still
+                // needs native pixels, but only the part its 4× viewport can show.
+                const inset = detailCanvas?.current;
+                const detail = magnification < 1 && inset ? {
+                    unit: baseScale * dpr,
+                    width: Math.ceil(inset.clientWidth * dpr / 4) + 2,
+                    height: Math.ceil(inset.clientHeight * dpr / 4) + 2,
+                } : undefined;
+                const status = { ...render(geometry, p.settings, p.mode, drawScale, Math.max(1, magnification), p.stretch, detail), magnification };
                 p.onFrame?.(status.frame);
-                if (!lastStatus || lastStatus.clipped !== status.clipped || lastStatus.scale !== status.scale || lastStatus.sourceClipped !== status.sourceClipped || lastStatus.magnification !== status.magnification) {
-                    lastStatus = status;
-                    p.onStatus?.({ clipped: status.clipped, sourceClipped: status.sourceClipped, scale: status.scale, magnification: status.magnification });
+                // A hidden or collapsed canvas draws nothing, which says nothing about the settings.
+                const empty = status.empty && cw > 0 && ch > 0;
+                if (!lastStatus || lastStatus.clipped !== status.clipped || lastStatus.scale !== status.scale || lastStatus.sourceClipped !== status.sourceClipped || lastStatus.magnification !== status.magnification || !!lastStatus.empty !== empty) {
+                    lastStatus = { ...status, empty };
+                    p.onStatus?.({ clipped: status.clipped, sourceClipped: status.sourceClipped, scale: status.scale, magnification: status.magnification, empty });
                 }
                 canvas!.dataset.clipped = String(status.clipped);
                 canvas!.dataset.scale = String(drawScale);
@@ -133,13 +144,14 @@ export function Preview({ settings, zoom = 1, targetHeight, stretch = unstretche
         const observeResolution = () => { resolution?.removeEventListener('change', observeResolution); resolution = matchMedia(`(resolution: ${devicePixelRatio}dppx)`); resolution.addEventListener('change', observeResolution); invalidateDraw(); };
         const resize = new ResizeObserver(invalidateDraw);
         resize.observe(canvas);
+        if (detailCanvas?.current) resize.observe(detailCanvas.current);
         const intersection = new IntersectionObserver(entries => { visible = entries[0]!.isIntersecting; schedule(); });
         intersection.observe(canvas);
         document.addEventListener('visibilitychange', schedule);
         reduced.addEventListener('change', schedule);
         observeResolution();
         return () => { cancelAnimationFrame(frame); resize.disconnect(); intersection.disconnect(); resolution.removeEventListener('change', observeResolution); reduced.removeEventListener('change', schedule); document.removeEventListener('visibilitychange', schedule); invalidate.current = () => { }; };
-    }, []);
+    }, [detailCanvas]);
     useEffect(() => { invalidate.current(); }, [settingsKey, zoom, targetHeight, stretch[0], stretch[1], dynamic, mode, fit, paused]);
     return <><canvas ref={ref} role={decorative ? undefined : 'img'} aria-hidden={decorative || undefined} aria-label={decorative ? undefined : mode === 'scope' ? 'Scope dot preview' : 'Live crosshair preview'} aria-describedby={decorative ? undefined : description} className="crosshair-canvas"/>
     {!decorative && <span id={description} className="sr-only">{mode === 'scope' ? 'Scope dot' : styles.find(([id]) => id === settings.cl_crosshairstyle)?.[1]}. {zoom}x {targetHeight?`estimated ${targetHeight}p size`:'magnification'}. {fit ? 'Shown smaller when it does not fit. ' : ''}Game geometry is approximate. {dynamic ? 'Synthetic motion. With reduced motion, the widest spread is shown still.' : ''}</span>}

@@ -6,6 +6,8 @@ export type RenderStatus = {
     scale: number;
     /** Effective magnification relative to the requested 1× size; below zoom when fit reduces the scale. */
     magnification?: number;
+    /** The settled main frame has no visible pixels. */
+    empty?: boolean;
 };
 export type Coverage = {
     clipped: boolean;
@@ -126,8 +128,14 @@ export function createCoverage() {
                     fillMax(edge, w, h, x - ow, y - ow, rw + ow + after, rh + ow + after, shape.alpha);
                 }
             }
-            else if (shape.kind === 'disc')
-                fillBand(fg, w, h, x0, y0, 0, shape.radius * unit, 0, TAU, shape.alpha);
+            else if (shape.kind === 'disc') {
+                const radius = shape.radius * unit;
+                // A subpixel scope dot fits within its center pixel. Sampling alone
+                // misses the smallest supported discs between the sample points.
+                if (radius <= .5 && x0 % 1 === .5 && y0 % 1 === .5)
+                    fillMax(fg, w, h, Math.floor(x0), Math.floor(y0), 1, 1, Math.PI * radius * radius * shape.alpha);
+                else fillBand(fg, w, h, x0, y0, 0, radius, 0, TAU, shape.alpha);
+            }
             else {
                 const radius = shape.radius * unit, half = shape.thickness * unit / 2;
                 fillBand(fg, w, h, x0, y0, radius - half, radius + half, shape.start, shape.end, shape.alpha);
@@ -158,13 +166,16 @@ export function composite(c: Coverage, s: Settings, mode: PreviewMode, out: Uint
         out[p + 3] = combined * 255;
     }
 }
-function createRasterRenderer(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D) {
+function createRasterRenderer() {
+    const canvas = document.createElement('canvas'), context = canvas.getContext('2d');
+    if (!context) throw Error('Canvas rendering is unavailable.');
     const coverage = createCoverage();
     let image: ImageData | null = null;
     return (g: Geometry, s: Settings, mode: PreviewMode, unit: number, pw: number, ph: number): RasterFrame => {
         if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
         context.clearRect(0, 0, pw, ph);
-        const c = coverage(g, s.cl_crosshair_thickness, unit, pw, ph, 1, mode === 'crosshair' && s.cl_crosshairstyle === 4 && s.cl_crosshair_gap >= 0);
+        const centerThickness = mode === 'scope' ? s.cl_ironsight_dot_scale * 3 : s.cl_crosshair_thickness;
+        const c = coverage(g, centerThickness, unit, pw, ph, 1, mode === 'crosshair' && s.cl_crosshairstyle === 4 && s.cl_crosshair_gap >= 0);
         const bounds: RasterFrame['bounds'] = [pw, ph, 0, 0];
         if (c.width && c.height) {
             if (!image || image.width !== c.width || image.height !== c.height) image = context.createImageData(c.width, c.height);
@@ -231,13 +242,12 @@ export function paintRasterFrame(frame: RasterFrame, canvas: HTMLCanvasElement, 
     return clipped;
 }
 
-export function createPreviewRenderer(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D) {
+export function createPreviewRenderer(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, withDetail = false) {
     context.imageSmoothingEnabled = false;
-    const native = document.createElement('canvas'), nativeContext = native.getContext('2d');
-    if (!nativeContext) throw Error('Canvas rendering is unavailable.');
-    const rasterize = createRasterRenderer(native, nativeContext);
+    const rasterize = createRasterRenderer();
+    const rasterizeDetail = withDetail ? createRasterRenderer() : null;
     let frameId = 0;
-    return (g: Geometry, s: Settings, mode: PreviewMode, scale: number, magnification = 1, stretch: [number, number] = [1, 1]) => {
+    return (g: Geometry, s: Settings, mode: PreviewMode, scale: number, magnification = 1, stretch: [number, number] = [1, 1], detail?: { unit: number; width: number; height: number }) => {
         const dpr = window.devicePixelRatio || 1;
         const unit = scale * dpr / magnification;
         // Retain the complete native shape when a fitted view is smaller than it.
@@ -253,6 +263,15 @@ export function createPreviewRenderer(canvas: HTMLCanvasElement, context: Canvas
             sourceSize(canvas.clientHeight, g.bounds[1], g.bounds[3]));
         frame.id = ++frameId;
         const clipped = paintRasterFrame(frame, canvas, magnification, stretch);
-        return { clipped, sourceClipped: frame.clipped, scale, frame };
+        // A separate buffer for the native center crop avoids resizing the
+        // map's scratch canvas twice per frame during fitted animation.
+        let detailFrame = frame;
+        if (detail && rasterizeDetail) {
+            const sameParity = (size: number, source: number) => size + Number(size % 2 !== source % 2);
+            detailFrame = rasterizeDetail(g, s, mode, detail.unit,
+                sameParity(detail.width, frame.canvas.width), sameParity(detail.height, frame.canvas.height));
+            detailFrame.id = frame.id;
+        }
+        return { clipped, sourceClipped: frame.clipped, scale, empty: !frame.bounds[2], frame: detailFrame };
     };
 }

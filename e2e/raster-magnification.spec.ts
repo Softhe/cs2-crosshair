@@ -129,3 +129,25 @@ for (const dpr of [1, 1.25, 1.5]) test(`fit keeps arms symmetric and visible at 
     }
   } finally { await context.close(); }
 });
+
+test('fitting below 1× preserves native dot thickness in the detail inset', async ({page}) => {
+  await fixture(page, { cl_crosshair_length: 255, cl_crosshair_gap: 30 }, [3840, 2160]);
+  await expect(page.locator('.fit-note')).toBeVisible();
+  // One thickness unit is two game pixels at 2160p, or eight pixels in the inset.
+  await expect.poll(() => page.locator('.detail-preview canvas').evaluate(element => {
+    const canvas = element as HTMLCanvasElement;
+    const { data } = canvas.getContext('2d')!.getImageData(0, Math.floor(canvas.height / 2), canvas.width, 1);
+    let count = 0;
+    for (let x = 0; x < canvas.width; x++) if (data[x * 4 + 3]) count++;
+    return count;
+  })).toBe(8);
+});
+
+test('fullscreen reports the effective zoom when the requested size cannot fit', async ({page}) => {
+  await fixture(page, { cl_crosshair_length: 255, cl_crosshair_gap: 30 });
+  await page.getByRole('button', {name: 'Fullscreen game-size preview'}).click();
+  const map = page.locator('.map-preview:fullscreen');
+  await map.getByRole('button', {name: '8x preview zoom'}).click();
+  await expect(map.locator('.fit-note')).toBeInViewport();
+  await expect(map.locator('.fit-note')).toContainText('Too large for 8×');
+});
