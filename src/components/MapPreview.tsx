@@ -170,6 +170,13 @@ export function MapPreview({
       Too large for {zoom}×, so it is shown at {Number(shown.toFixed(2))}× to fit.
     </div>
   );
+  // Both can apply at once: a large crosshair that is also invisible.
+  const notices = (sizeNotice || emptyNotice) && (
+    <div className="preview-notices">
+      {sizeNotice}
+      {emptyNotice}
+    </div>
+  );
   return (
     <section className="preview-section" aria-label="Crosshair preview">
       <div className="preview-toolbar">
@@ -296,7 +303,7 @@ export function MapPreview({
             </button>
           </div>
         )}
-        {fullscreen && (sizeNotice || emptyNotice)}
+        {fullscreen && notices}
         <div className="detail-preview">
           <span>
             {detailClipped ? "4× detail · cropped" : "4× detail"}
@@ -325,7 +332,7 @@ export function MapPreview({
           </div>
         </div>
       </div>
-      {!fullscreen && (sizeNotice || emptyNotice)}
+      {!fullscreen && notices}
     </section>
   );
 }

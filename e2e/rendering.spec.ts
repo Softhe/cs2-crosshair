@@ -187,3 +187,14 @@ test('the motion control explains static styles and is absent for the scope dot'
     await openPreviewOptions(page);
     await expect(page.getByRole('button', {name: 'Start Dynamic Preview'})).not.toHaveAccessibleDescription(/./);
 });
+
+test('an invisible crosshair that is also too large shows both notices', async ({ page }) => {
+    await load(page, {cl_crosshairstyle: 4, cl_crosshair_length: 255, cl_crosshair_gap: 30, cl_crosshaircolor_a: 0, cl_crosshair_drawoutline: 0});
+    await page.getByRole('button', {name: '8x preview zoom'}).click();
+    await expect(page.locator('.fit-note:not(.empty-note), .clipping-warning')).toHaveCount(1);
+    await expect(page.locator('.empty-note')).toContainText('Opacity is 0');
+    await page.getByRole('button', {name: 'Fullscreen game-size preview'}).click();
+    const notices = page.locator('.map-preview:fullscreen .preview-notices');
+    await expect(notices.locator('.empty-note')).toBeInViewport();
+    await expect(notices.locator('.fit-note:not(.empty-note), .clipping-warning')).toHaveCount(1);
+});
