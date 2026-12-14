@@ -32,7 +32,7 @@ export function syncErrorMessage(error: unknown): string {
       : 'Library sync is unavailable. Your saved local changes are retained.';
 }
 export function persistGuest(entries: Saved[]): void {
-  if (!write('library', entries)) throw new LibraryStorageError();
+  if (!write('library', entries, false)) throw new LibraryStorageError();
 }
 /** The guest library as stored now, which another tab may have changed since this one last rendered. */
 export function storedGuest(fallback: Saved[]): Saved[] {
@@ -138,7 +138,7 @@ export function queueKey(steamId: string) {
 }
 export function persistQueue(steamId: string, queue: Queue) {
   if (JSON.stringify(read(queueKey(steamId), null)) === JSON.stringify(queue)) return;
-  if (!write(queueKey(steamId), queue)) throw new LibraryStorageError();
+  if (!write(queueKey(steamId), queue, false)) throw new LibraryStorageError();
 }
 function restoreQueue(id: string): Queue | null {
   const q = read<Queue | null>(queueKey(id), null);
@@ -393,6 +393,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         const id = session.user?.steamId;
         if (id) {
           queueKey(id);
+          setStatus('loading');
           active.current = id;
           queue.current = null;
           setAccountLibrary([]);
@@ -449,10 +450,16 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         return;
       }
       if (active.current && event.key === 'delli.v3.' + queueKey(active.current)) {
-        generation.current++;
         try {
-          queue.current = restoreQueue(active.current);
+          const incoming = restoreQueue(active.current);
+          const historyOnly =
+            incoming &&
+            JSON.stringify(incoming.entries) === JSON.stringify(queue.current?.entries) &&
+            incoming.base.revision === queue.current?.base.revision;
+          queue.current = incoming;
           if (queue.current) publish(queue.current);
+          if (historyOnly) return;
+          generation.current++;
           setStatus('pending');
           const id = active.current;
           const epoch = generation.current;
@@ -522,6 +529,11 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       persistQueue(id, updated);
       queue.current = updated;
       publish(updated);
+      if (
+        JSON.stringify(entries) === JSON.stringify(q.entries) &&
+        JSON.stringify(entries) === JSON.stringify(q.base.entries)
+      )
+        return true;
       setError(null);
       setStatus('pending');
       void synchronize(id, generation.current);
@@ -571,6 +583,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
   }
   return {
     user,
+    csrf,
     sessionState,
     status,
     syncing,

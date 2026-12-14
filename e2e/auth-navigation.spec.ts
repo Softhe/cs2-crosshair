@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import { encode } from '../src/codec';
+import { defaults } from '../src/model';
 import { closeTransfer, openTransfer } from './transfer-helper';
 
 // Simulated same-origin handoff: these tests do not contact Steam or authenticate an account.
@@ -33,7 +35,9 @@ for (const outcome of ['success', 'cancelled'] as const)
       }
       return route.fulfill({ status: 404, json: { error: 'Unexpected mocked auth request' } });
     });
-    await page.goto('/');
+    await page.goto(
+      outcome === 'success' ? '/?code=' + encode({ ...defaults, cl_crosshair_length: 17 }) : '/',
+    );
     const length = page.getByRole('spinbutton', { name: 'Length', exact: true });
     await length.fill('14');
     await length.blur();

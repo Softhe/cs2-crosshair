@@ -22,9 +22,11 @@ export function pushUndo(
 /** Undo stack for crosshair settings. Push the current value before applying a change. */
 export function useUndo(settings: Settings) {
   const [undo, setUndo] = useState<Settings[]>([]);
+  const [future, setFuture] = useState<Settings[]>([]);
   const last = useRef<UndoGroup>(null);
   const push = useCallback(
     (prev: Settings = settings, group?: string) => {
+      setFuture([]);
       const now = Date.now(),
         previous = last.current;
       last.current = group ? { key: group, at: now } : null;
@@ -37,14 +39,36 @@ export function useUndo(settings: Settings) {
       const previous = undo[undo.length - 1];
       if (previous === undefined) return;
       last.current = null;
+      setFuture((items) => [...items, settings]);
       apply(previous);
       setUndo(undo.slice(0, -1));
     },
-    [undo],
+    [undo, settings],
   );
+  function redo(apply: (s: Settings) => void) {
+    const next = future.at(-1);
+    if (!next) return;
+    last.current = null;
+    setUndo((items) => [...items, settings]);
+    setFuture(future.slice(0, -1));
+    apply(next);
+  }
   const clear = useCallback(() => {
     last.current = null;
     setUndo([]);
+    setFuture([]);
   }, []);
-  return { undo, setUndo, push, goBack, canUndo: undo.length > 0, clear };
+  return {
+    endGroup: () => {
+      last.current = null;
+    },
+    redo,
+    canRedo: future.length > 0,
+    undo,
+    setUndo,
+    push,
+    goBack,
+    canUndo: undo.length > 0,
+    clear,
+  };
 }

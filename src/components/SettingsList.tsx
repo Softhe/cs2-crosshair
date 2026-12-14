@@ -392,7 +392,9 @@ export function SettingsList({
   set,
   load,
   draftSaved,
+  exportCfg,
 }: {
+  exportCfg: () => void;
   s: Settings;
   set: (key: string, value: number) => void;
   load: (settings: Settings) => void;
@@ -441,7 +443,8 @@ export function SettingsList({
       <OtherSettings s={s} set={set} />
       {!draftSaved && (
         <p className="draft-state error-text" role="alert">
-          Draft could not be saved. Export a config to keep your changes.
+          Draft could not be saved. Export a config to keep your changes.{' '}
+          <button onClick={exportCfg}>Download config</button>
         </p>
       )}
     </div>

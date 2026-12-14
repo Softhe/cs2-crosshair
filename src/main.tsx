@@ -17,7 +17,7 @@ import {
   type BackupMerge,
 } from './library-backup';
 import { LibraryView } from './LibraryView';
-import { download, initial, message } from './startup';
+import { download, initial, message, savedDraft } from './startup';
 import { useUndo } from './useUndo';
 import { useToast } from './useToast';
 import { usePreviewState } from './usePreviewState';
@@ -54,6 +54,35 @@ function App() {
   const [start] = useState(initial);
   const [s, setSettings] = useState(start.settings);
   const undoHistory = useUndo(s);
+  const [previous, setPrevious] = useState<Settings | null>(() => (start.linked ? savedDraft() : null));
+  const [reference, setReference] = useState<Settings | null>(null);
+  const [holding, setHolding] = useState(false);
+  const [showReference, setShowReference] = useState(false);
+  function compare(settings: Settings) {
+    undoHistory.endGroup();
+    setReference({ ...settings });
+    setShowReference(true);
+    setView('editor');
+    window.scrollTo(0, 0);
+  }
+  function navigationUrl() {
+    const url = new URL(location.href);
+    if (/^\/cs/i.test(url.pathname)) url.pathname = '/';
+    for (const key of ['code', 'crosshair', 'settings']) url.searchParams.delete(key);
+    return url;
+  }
+  function clearLink() {
+    const url = navigationUrl();
+    if (url.href !== location.href) history.replaceState(history.state, '', url);
+  }
+  const edited = useRef(false);
+  function beginEdit() {
+    if (!edited.current) clearLink();
+    edited.current = true;
+    setHolding(false);
+    setShowReference(false);
+  }
+
   const [alias, setAlias] = useState(() => read<string>('alias', ''));
   let aliasError = '';
   try {
@@ -61,7 +90,7 @@ function App() {
   } catch (e) {
     aliasError = message(e);
   }
-  const code = encode(s);
+  const code = useMemo(() => encode(s), [s]);
 
   const { toast, toastTone, notify, setToast } = useToast(() => {
     const steamFailed = new URLSearchParams(location.search).get('steam') === 'failed';
@@ -104,29 +133,38 @@ function App() {
     sync.user?.steamId ?? null,
     preview.gameViewPreference,
     preview.setGameViewPreference,
+    sync.csrf,
+    sync.sessionState === 'checking',
   );
 
   const [view, setViewState] = useState<View>(viewFromUrl);
   function setView(next: View) {
     if (next === view) return;
     setViewState(next);
-    const url = new URL(location.href);
+    // A forward navigation can be reloaded before popstate runs. Never copy a one-time import into it.
+    const url = navigationUrl();
     if (next !== 'editor') url.searchParams.set('view', next);
     else url.searchParams.delete('view');
     history.pushState(null, '', url.pathname + url.search + url.hash);
   }
   useEffect(() => {
-    const onPop = () => setViewState(viewFromUrl());
+    const onPop = () => {
+      if (edited.current) clearLink();
+      setViewState(viewFromUrl());
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
   function change(key: string, value: number) {
     // Grouped by setting, so dragging a slider is one undo step rather than one per pixel.
+    beginEdit();
     undoHistory.push(s, key);
     setSettings((prev) => ({ ...prev, [key]: value }));
   }
   function load(settings: Settings) {
+    beginEdit();
+    setPrevious(s);
     undoHistory.push(s);
     setSettings({ ...settings });
   }
@@ -135,6 +173,8 @@ function App() {
     notify('Crosshair reset to the studio defaults.', 'success');
   }
   function goBack() {
+    beginEdit();
+    setPrevious(null);
     undoHistory.goBack(setSettings);
   }
 
@@ -175,14 +215,40 @@ function App() {
   const backupInput = useRef<HTMLInputElement>(null);
   const cfgInput = useRef<HTMLInputElement>(null);
 
-  const [draftSaved, setDraftSaved] = useState(true);
-  const draftWasSaved = useRef(true);
+  const [draftSaved, setDraftSaved] = useState(() => {
+    try {
+      return !!window.localStorage;
+    } catch {
+      return false;
+    }
+  });
   useEffect(() => {
-    const saved = write('draft', s);
-    setDraftSaved(saved);
-    const failedNow = !saved && draftWasSaved.current;
-    draftWasSaved.current = saved;
-    if (failedNow) notify('Browser storage is unavailable. Export a config to keep your changes.', 'error');
+    if (!edited.current) return;
+    let pending = true;
+    function flush() {
+      if (!pending) return;
+      pending = false;
+      setDraftSaved(write('draft', s));
+    }
+    if (!(document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'range')) {
+      flush();
+      return;
+    }
+    const timer = setTimeout(flush, 200);
+    function hide() {
+      if (document.hidden) flush();
+    }
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('pointerup', flush);
+    window.addEventListener('keyup', flush);
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('pointerup', flush);
+      window.removeEventListener('keyup', flush);
+      document.removeEventListener('visibilitychange', hide);
+    };
   }, [s]);
   useEffect(() => {
     write('alias', alias);
@@ -316,16 +382,20 @@ function App() {
       if (event.key === 'Enter') {
         event.preventDefault();
         void copy(commands(s), 'Console commands');
-      } else if (event.key.toLowerCase() === 'z' && !event.shiftKey && !event.altKey) {
+      } else if (['y', 'z'].includes(event.key.toLowerCase()) && !event.altKey) {
         // Text fields keep their own undo; sliders, selects and the page undo the crosshair.
         const target = event.target;
         const typing =
           target instanceof HTMLTextAreaElement ||
           (target instanceof HTMLInputElement && !['range', 'checkbox', 'color'].includes(target.type)) ||
           (target instanceof HTMLElement && target.isContentEditable);
-        if (typing || !undoHistory.canUndo) return;
+        const redo = event.shiftKey || event.key.toLowerCase() === 'y';
+        if (typing || !(redo ? undoHistory.canRedo : undoHistory.canUndo)) return;
         event.preventDefault();
-        goBack();
+        if (redo) {
+          beginEdit();
+          undoHistory.redo(setSettings);
+        } else goBack();
       }
     };
     window.addEventListener('keydown', handler);
@@ -406,7 +476,77 @@ function App() {
             closeSheet={sheet.hide}
           />
           <MapPreview
-            s={s}
+            s={(holding ? !showReference : showReference) && reference ? reference : s}
+            controls={
+              <div className="compare-row">
+                {previous && (
+                  <button
+                    onClick={() => {
+                      load(previous);
+                      setPrevious(null);
+                      favorites.setEditingId(null);
+                    }}
+                  >
+                    Restore previous draft
+                  </button>
+                )}
+                {!reference ? (
+                  <button
+                    onClick={() => {
+                      undoHistory.endGroup();
+                      setReference({ ...s });
+                    }}
+                  >
+                    Set as reference
+                  </button>
+                ) : (
+                  <>
+                    <button aria-pressed={showReference} onClick={() => setShowReference(!showReference)}>
+                      {showReference ? 'Showing B · View current A' : 'Showing A · View reference B'}
+                    </button>
+                    {showReference && <small>Edits and exports use A.</small>}
+                    <button
+                      onPointerDown={(event) => {
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                        setHolding(true);
+                      }}
+                      onLostPointerCapture={() => setHolding(false)}
+                      onBlur={() => setHolding(false)}
+                      onKeyDown={(event) => {
+                        if (event.key === ' ') setHolding(true);
+                      }}
+                      onKeyUp={() => setHolding(false)}
+                    >
+                      Hold to compare
+                    </button>
+                    <button
+                      onClick={() => {
+                        load(reference);
+                        setReference(s);
+                        favorites.setEditingId(null);
+                      }}
+                    >
+                      Swap A/B
+                    </button>
+                    <button
+                      onClick={() => {
+                        setReference(null);
+                        setShowReference(false);
+                      }}
+                    >
+                      End comparison
+                    </button>
+                  </>
+                )}
+              </div>
+            }
+            retry={preferenceSync.retry}
+            accept={preferenceSync.accept}
+            redo={() => {
+              beginEdit();
+              undoHistory.redo(setSettings);
+            }}
+            canRedo={undoHistory.canRedo}
             map={preview.map}
             setMap={preview.setMap}
             zoom={preview.zoom}
@@ -414,8 +554,9 @@ function App() {
             effectiveHeight={preview.effectiveHeight}
             stretch={preview.stretch}
             gameView={preview.gameViewPreference}
-            setGameView={preview.setGameViewPreference}
-            gameViewSync={preferenceSync}
+            setGameView={preferenceSync.edit}
+            gameViewSync={preferenceSync.status}
+            viewSaved={preview.viewSaved && preferenceSync.pendingSaved}
             display={preview.display}
             dynamic={preview.dynamic}
             previewMode={preview.previewMode}
@@ -433,12 +574,23 @@ function App() {
             setDynamic={preview.setDynamic}
             canUndo={undoHistory.canUndo}
           />
-          <SettingsList s={s} set={change} load={load} draftSaved={draftSaved} />
-          <SaveFavorite f={favorites} />
+          <SettingsList
+            s={s}
+            set={change}
+            load={(settings) => {
+              beginEdit();
+              undoHistory.push(s);
+              setSettings(settings);
+            }}
+            draftSaved={draftSaved}
+            exportCfg={exportCfg}
+          />
+          <SaveFavorite f={favorites} manage={() => setView('library')} />
         </main>
       )}
       {view === 'library' && (
         <LibraryView
+          onCompare={compare}
           library={library}
           setLibrary={setLibrary}
           onLoad={favorites.editSaved}
@@ -473,6 +625,7 @@ function App() {
           }
         >
           <ProsView
+            onCompare={compare}
             onCopy={(text, label) => void copy(text, label)}
             onCopyLink={(settings) => void copy(shareLinkFor(settings), 'Share link')}
             onDownload={exportNamed}

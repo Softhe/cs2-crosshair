@@ -30,6 +30,8 @@ function remember(key: string, serialized: string): void {
 
 export function read<T>(key: string, fallback: T): T {
   const full = 'delli.v3.' + key;
+  const pending = memory.get(full);
+  if (pending !== undefined) return JSON.parse(pending) as T;
   const store = local();
   if (store) {
     try {
@@ -37,19 +39,13 @@ export function read<T>(key: string, fallback: T): T {
       if (raw !== null && raw !== undefined) return (JSON.parse(raw) as T) ?? fallback;
       return fallback;
     } catch {
-      /* Local lookup failed: fall through to the in-memory copy. */
+      /* No pending write is available. Use the caller's default. */
     }
-  }
-  try {
-    const raw = memory.get(full);
-    if (raw !== undefined) return (JSON.parse(raw) as T) ?? fallback;
-  } catch {
-    /* Corrupt memory entry: return the fallback. */
   }
   return fallback;
 }
 
-export function write(key: string, value: unknown): boolean {
+export function write(key: string, value: unknown, fallback = true): boolean {
   const full = 'delli.v3.' + key;
   let serialized: string;
   try {
@@ -59,7 +55,7 @@ export function write(key: string, value: unknown): boolean {
   }
   const store = local();
   if (!store) {
-    remember(full, serialized);
+    if (fallback) remember(full, serialized);
     return false;
   }
   try {
@@ -71,7 +67,7 @@ export function write(key: string, value: unknown): boolean {
     }
     return true;
   } catch {
-    remember(full, serialized);
+    if (fallback) remember(full, serialized);
     return false;
   }
 }

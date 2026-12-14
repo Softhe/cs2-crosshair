@@ -31,6 +31,7 @@ type Props = {
   onCopy: (text: string, label: string) => void;
   onCopyLink: (settings: Settings) => void;
   onDownload: (name: string, settings: Settings) => void;
+  onCompare: (s: Settings) => void;
   onEdit: (name: string, settings: Settings) => void;
   onSave: (name: string, settings: Settings) => void;
   /** Settings keys of crosshairs already in the library, to mark saved pros. */
@@ -247,6 +248,9 @@ export default function ProsView(p: Props) {
                   Edit crosshair
                 </button>
               </div>
+              <button className="quiet-button full" onClick={() => p.onCompare(selectedSettings.settings)}>
+                Compare with current
+              </button>
             </>
           ) : (
             <p className="section-note">Select a player to preview their crosshair here.</p>

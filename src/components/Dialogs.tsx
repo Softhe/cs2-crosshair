@@ -52,6 +52,12 @@ export function Dialogs({
             <code>crosshair_team_green.cfg</code>. Add the copied autoexec shortcut to{' '}
             <code>autoexec.cfg</code>, then type <code>team_green</code> in the console.
           </p>
+          <h3>Editing and comparison</h3>
+          <p>
+            Use Ctrl+Z to undo and Ctrl+Y or Ctrl+Shift+Z to redo. Use Command on Mac. Set a reference or
+            compare a library or pro crosshair. The preview switches between A and B on the same map. Edits
+            and exports use A until you swap them.
+          </p>
           <h3>Preview accuracy</h3>
           <p>
             The preview uses real game backgrounds and draws the crosshair at the resolution it was made for,
