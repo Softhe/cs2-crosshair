@@ -1,9 +1,24 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { ChevronDown, Minus, Plus } from 'lucide-react';
 import { Segmented, Select, Switch, type ChoiceOption } from './Choice';
-import { crosshairFields, grenadeKeep, grenadeTypes, sniperFields, styleFields, type Field, type Settings } from '../model';
+import {
+  crosshairFields,
+  grenadeKeep,
+  grenadeTypes,
+  sniperFields,
+  styleFields,
+  type Field,
+  type Settings,
+} from '../model';
 
-const shapeKeys = new Set(['cl_crosshair_thickness', 'cl_crosshairdot', 'cl_crosshair_length', 'cl_crosshair_gap', 'cl_crosshair_t', 'cl_crosshair_dynamic_maxdist_splitratio']);
+const shapeKeys = new Set([
+  'cl_crosshair_thickness',
+  'cl_crosshairdot',
+  'cl_crosshair_length',
+  'cl_crosshair_gap',
+  'cl_crosshair_t',
+  'cl_crosshair_dynamic_maxdist_splitratio',
+]);
 
 export function NumberControl({
   field,
@@ -22,7 +37,8 @@ export function NumberControl({
   const step = field.step ?? 1;
   const min = field.min ?? 0;
   const max = field.max ?? 255;
-  const normalize = (n: number) => Number((Math.round(Math.max(min, Math.min(max, n)) / step) * step).toFixed(2));
+  const normalize = (n: number) =>
+    Number((Math.round(Math.max(min, Math.min(max, n)) / step) * step).toFixed(2));
   const commit = () => {
     // Accept a decimal comma too; the field always shows a dot, as CS2 and the config files do.
     const n = Number(draft.replace(',', '.'));
@@ -36,7 +52,11 @@ export function NumberControl({
     <div className="number-controls">
       <input
         type="range"
-        style={{ '--range-fill': `${100 * (value - (field.min ?? 0)) / (((field.max ?? 255) - (field.min ?? 0)) || 1)}%` } as CSSProperties}
+        style={
+          {
+            '--range-fill': `${(100 * (value - (field.min ?? 0))) / ((field.max ?? 255) - (field.min ?? 0) || 1)}%`,
+          } as CSSProperties
+        }
         aria-label={`${field.label} slider`}
         min={field.min}
         max={field.max}
@@ -116,7 +136,15 @@ function choiceOptions(field: Field): ChoiceOption[] {
 }
 
 /** Yes/no settings become a switch, a few short choices a segmented control, and longer lists a dropdown. */
-function OptionControl({ field, value, onChange }: { field: Field; value: number; onChange: (value: number) => void }) {
+function OptionControl({
+  field,
+  value,
+  onChange,
+}: {
+  field: Field;
+  value: number;
+  onChange: (value: number) => void;
+}) {
   const options = choiceOptions(field);
   const props = {
     id: field.key,
@@ -126,7 +154,8 @@ function OptionControl({ field, value, onChange }: { field: Field; value: number
     onChange,
     describedBy: field.hint ? `${field.key}-hint` : undefined,
   };
-  const binary = options.length === 2 && options.some((o) => o.value === 0) && options.some((o) => o.value === 1);
+  const binary =
+    options.length === 2 && options.some((o) => o.value === 0) && options.some((o) => o.value === 1);
   if (binary) return <Switch {...props} />;
   if (segmentLabels[field.key]) return <Segmented {...props} />;
   return <Select {...props} />;
@@ -146,17 +175,27 @@ export function Row({
 }) {
   return (
     <>
-    <div className={`setting-row${shortLabel ? ' nested' : ''}`}>
-      <label htmlFor={field.key}>
-        {shortLabel ?? field.label}
-      </label>
-      {field.options ? (
-        <OptionControl field={field} value={s[field.key] ?? 0} onChange={(value) => set(field.key, value)} />
-      ) : (
-        <NumberControl field={field} value={s[field.key] ?? 0} onChange={(value) => set(field.key, value)} />
+      <div className={`setting-row${shortLabel ? ' nested' : ''}`}>
+        <label htmlFor={field.key}>{shortLabel ?? field.label}</label>
+        {field.options ? (
+          <OptionControl
+            field={field}
+            value={s[field.key] ?? 0}
+            onChange={(value) => set(field.key, value)}
+          />
+        ) : (
+          <NumberControl
+            field={field}
+            value={s[field.key] ?? 0}
+            onChange={(value) => set(field.key, value)}
+          />
+        )}
+      </div>
+      {field.hint && (
+        <p id={`${field.key}-hint`} className="code-hint setting-hint">
+          {field.hint}
+        </p>
       )}
-    </div>
-    {field.hint && <p id={`${field.key}-hint`} className="code-hint setting-hint">{field.hint}</p>}
     </>
   );
 }
@@ -217,14 +256,21 @@ export function ColorRow({
   const hex = '#' + ['r', 'g', 'b'].map((c) => channel(c).toString(16).padStart(2, '0')).join('');
   // Apply all three channels as one change so a single Undo restores the previous color.
   const setHex = (color: string) =>
-    setMany(Object.fromEntries(['r', 'g', 'b'].map((c, i) => [prefix + c, parseInt(color.slice(1 + i * 2, 3 + i * 2), 16)])));
+    setMany(
+      Object.fromEntries(
+        ['r', 'g', 'b'].map((c, i) => [prefix + c, parseInt(color.slice(1 + i * 2, 3 + i * 2), 16)]),
+      ),
+    );
   return (
     <>
       <div className="setting-row">
-        <span>
-          {label}
-        </span>
-        <button className="swatch" aria-label={`Edit ${label}`} aria-expanded={open} onClick={() => toggle(!open)}>
+        <span>{label}</span>
+        <button
+          className="swatch"
+          aria-label={`Edit ${label}`}
+          aria-expanded={open}
+          onClick={() => toggle(!open)}
+        >
           <span style={{ backgroundColor: hex, opacity: channel('a') / 255 }} />
         </button>
       </div>
@@ -289,11 +335,15 @@ function OtherSettings({ s, set }: { s: Settings; set: (key: string, value: numb
       <div className="other-settings-groups">
         <section aria-labelledby="other-spectating">
           <h3 id="other-spectating">Spectating and teammates</h3>
-          {crosshairFields.map((field) => <Row key={field.key} field={field} s={s} set={set} />)}
+          {crosshairFields.map((field) => (
+            <Row key={field.key} field={field} s={s} set={set} />
+          ))}
         </section>
         <section aria-labelledby="other-sniper">
           <h3 id="other-sniper">Sniper rifles</h3>
-          {sniperFields.map((field) => <Row key={field.key} field={field} s={s} set={set} />)}
+          {sniperFields.map((field) => (
+            <Row key={field.key} field={field} s={s} set={set} />
+          ))}
         </section>
         <section aria-labelledby="other-grenades">
           <h3 id="other-grenades">Grenades</h3>
@@ -302,9 +352,31 @@ function OtherSettings({ s, set }: { s: Settings; set: (key: string, value: numb
             const shown = s[`cl_grenadecrosshair_${type}`] !== 0;
             return (
               <div key={type} className="grenade-group">
-                <Row field={{ key: `cl_grenadecrosshair_${type}`, label: name, options: [[1, 'Yes'], [0, 'No']] }} s={s} set={set} />
+                <Row
+                  field={{
+                    key: `cl_grenadecrosshair_${type}`,
+                    label: name,
+                    options: [
+                      [1, 'Yes'],
+                      [0, 'No'],
+                    ],
+                  }}
+                  s={s}
+                  set={set}
+                />
                 {shown && (
-                  <Row field={{ key: `cl_grenadecrosshairdelay_${type}`, label: `${name} delay (seconds)`, min: 0, max: 5, step: 0.01 }} s={s} set={set} shortLabel="Delay (seconds)" />
+                  <Row
+                    field={{
+                      key: `cl_grenadecrosshairdelay_${type}`,
+                      label: `${name} delay (seconds)`,
+                      min: 0,
+                      max: 5,
+                      step: 0.01,
+                    }}
+                    s={s}
+                    set={set}
+                    shortLabel="Delay (seconds)"
+                  />
                 )}
               </div>
             );
@@ -315,7 +387,12 @@ function OtherSettings({ s, set }: { s: Settings; set: (key: string, value: numb
   );
 }
 
-export function SettingsList({ s, set, load, draftSaved }: {
+export function SettingsList({
+  s,
+  set,
+  load,
+  draftSaved,
+}: {
   s: Settings;
   set: (key: string, value: number) => void;
   load: (settings: Settings) => void;
@@ -325,27 +402,48 @@ export function SettingsList({ s, set, load, draftSaved }: {
   const visibleFields = styleFields(s);
   const [first, second, ...rest] = visibleFields;
   if (!first || !second) return null;
-  const isShapeField = (field: Field) => shapeKeys.has(field.key) && (field.key !== 'cl_crosshair_dynamic_maxdist_splitratio' || s.cl_crosshairstyle === 9);
+  const isShapeField = (field: Field) =>
+    shapeKeys.has(field.key) &&
+    (field.key !== 'cl_crosshair_dynamic_maxdist_splitratio' || s.cl_crosshairstyle === 9);
   return (
     <div className="editor">
       <section className="settings-section" aria-labelledby="shape-heading">
-        <div className="section-title"><h2 id="shape-heading">Shape</h2><span>01</span></div>
+        <div className="section-title">
+          <h2 id="shape-heading">Shape</h2>
+          <span>01</span>
+        </div>
         <Row field={first} s={s} set={set} />
 
-        {rest.filter(isShapeField).map(field => <Row key={field.key} field={field} s={s} set={set} />)}
+        {rest.filter(isShapeField).map((field) => (
+          <Row key={field.key} field={field} s={s} set={set} />
+        ))}
       </section>
       <section className="settings-section" aria-labelledby="color-heading">
-        <div className="section-title"><h2 id="color-heading">Color and outline</h2><span>02</span></div>
+        <div className="section-title">
+          <h2 id="color-heading">Color and outline</h2>
+          <span>02</span>
+        </div>
         <ColorRow s={s} set={set} setMany={setMany} />
         <Row field={second} s={s} set={set} />
         {s.cl_crosshair_drawoutline !== 0 && <ColorRow s={s} set={set} setMany={setMany} outline />}
       </section>
       <section className="settings-section" aria-labelledby="behavior-heading">
-        <div className="section-title"><h2 id="behavior-heading">Behavior and scope</h2><span>03</span></div>
-        {rest.filter(field => !isShapeField(field)).map(field => <Row key={field.key} field={field} s={s} set={set} />)}
+        <div className="section-title">
+          <h2 id="behavior-heading">Behavior and scope</h2>
+          <span>03</span>
+        </div>
+        {rest
+          .filter((field) => !isShapeField(field))
+          .map((field) => (
+            <Row key={field.key} field={field} s={s} set={set} />
+          ))}
       </section>
       <OtherSettings s={s} set={set} />
-      {!draftSaved && <p className="draft-state error-text" role="alert">Draft could not be saved. Export a config to keep your changes.</p>}
+      {!draftSaved && (
+        <p className="draft-state error-text" role="alert">
+          Draft could not be saved. Export a config to keep your changes.
+        </p>
+      )}
     </div>
   );
 }

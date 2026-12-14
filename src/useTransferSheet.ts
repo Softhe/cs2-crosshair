@@ -7,7 +7,8 @@ export const SHEET_QUERY = '(max-width: 820px)';
  * Open state of the transfer sheet. While it is open the rest of the page is inert, Escape closes it,
  * and focus returns to whatever opened it. Widening the window past the sheet layout closes it.
  */
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
 /**
  * Tab and Shift+Tab wrap inside the open sheet. The page behind is inert, but the toast stays outside the
@@ -18,7 +19,8 @@ function keepFocusInside(event: KeyboardEvent) {
   if (!panel) return;
   const items = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
     // Skip what a closed disclosure hides: Chromium still gives it layout boxes.
-    (element) => element.getClientRects().length > 0 && !element.closest('details:not([open]) > :not(summary)'),
+    (element) =>
+      element.getClientRects().length > 0 && !element.closest('details:not([open]) > :not(summary)'),
   );
   const first = items[0];
   const last = items[items.length - 1];
@@ -55,7 +57,11 @@ export function useTransferSheet() {
     };
     media.addEventListener('change', onMedia);
     document.addEventListener('keydown', onKey);
-    const background = [...document.querySelectorAll<HTMLElement>('.header, .workspace > :not(.transfer-panel, .sheet-backdrop), .site-footer, .mobile-actions')];
+    const background = [
+      ...document.querySelectorAll<HTMLElement>(
+        '.header, .workspace > :not(.transfer-panel, .sheet-backdrop), .site-footer, .mobile-actions',
+      ),
+    ];
     background.forEach((element) => {
       element.inert = true;
     });

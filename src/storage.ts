@@ -1,6 +1,13 @@
 import { migrateSettings, safeAlias, type Settings } from './model';
 import { newId } from './ids';
-export type Saved = {id:string;name:string;alias:string;settings:Settings;favorite:boolean;date:string};
+export type Saved = {
+  id: string;
+  name: string;
+  alias: string;
+  settings: Settings;
+  favorite: boolean;
+  date: string;
+};
 
 const memory = new Map<string, string>();
 
@@ -21,7 +28,7 @@ function remember(key: string, serialized: string): void {
   }
 }
 
-export function read<T>(key:string,fallback:T):T {
+export function read<T>(key: string, fallback: T): T {
   const full = 'delli.v3.' + key;
   const store = local();
   if (store) {
@@ -42,7 +49,7 @@ export function read<T>(key:string,fallback:T):T {
   return fallback;
 }
 
-export function write(key:string,value:unknown):boolean {
+export function write(key: string, value: unknown): boolean {
   const full = 'delli.v3.' + key;
   let serialized: string;
   try {
@@ -68,15 +75,45 @@ export function write(key:string,value:unknown):boolean {
     return false;
   }
 }
-export function limitLibrary(entries:Saved[]):Saved[]{return [...entries.filter(item=>item.favorite).slice(0,50),...entries.filter(item=>!item.favorite).slice(0,20)];}
-export function validateLibrary(value:unknown):Saved[]{
-  if(!Array.isArray(value)||value.length>70)throw Error('A library may contain up to 70 crosshairs.');
-  const ids=new Set<string>();
-  return value.map((item)=>{
-    if(!item||typeof item!=='object'||typeof item.name!=='string'||!item.name.trim()||item.name.length>80||typeof item.favorite!=='boolean')throw Error('Invalid library entry.');
-    const id=typeof item.id==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(item.id)&&!ids.has(item.id)?item.id:newId();ids.add(id);
-    return {id,name:item.name,alias:safeAlias(typeof item.alias==='string'?item.alias:''),favorite:item.favorite,date:typeof item.date==='string'?item.date:new Date().toISOString(),settings:migrateSettings(item.settings)};
+export function limitLibrary(entries: Saved[]): Saved[] {
+  return [
+    ...entries.filter((item) => item.favorite).slice(0, 50),
+    ...entries.filter((item) => !item.favorite).slice(0, 20),
+  ];
+}
+export function validateLibrary(value: unknown): Saved[] {
+  if (!Array.isArray(value) || value.length > 70) throw Error('A library may contain up to 70 crosshairs.');
+  const ids = new Set<string>();
+  return value.map((item) => {
+    if (
+      !item ||
+      typeof item !== 'object' ||
+      typeof item.name !== 'string' ||
+      !item.name.trim() ||
+      item.name.length > 80 ||
+      typeof item.favorite !== 'boolean'
+    )
+      throw Error('Invalid library entry.');
+    const id =
+      typeof item.id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(item.id) && !ids.has(item.id)
+        ? item.id
+        : newId();
+    ids.add(id);
+    return {
+      id,
+      name: item.name,
+      alias: safeAlias(typeof item.alias === 'string' ? item.alias : ''),
+      favorite: item.favorite,
+      date: typeof item.date === 'string' ? item.date : new Date().toISOString(),
+      settings: migrateSettings(item.settings),
+    };
   });
 }
 
-export function settingsKey(settings:Settings):string {return JSON.stringify(Object.keys(settings).sort().map(key=>[key,settings[key as keyof Settings]]));}
+export function settingsKey(settings: Settings): string {
+  return JSON.stringify(
+    Object.keys(settings)
+      .sort()
+      .map((key) => [key, settings[key as keyof Settings]]),
+  );
+}

@@ -9,12 +9,18 @@ const request = (path: string, options: RequestInit = {}) =>
  * Keeps the game-view preference on the signed-in Steam account. The account copy wins when the
  * page loads or regains focus; later local changes are written back after a short pause.
  */
-export function usePreferenceSync(owner: string | null, value: GameView, apply: (value: GameView) => void): PreferenceSyncStatus {
+export function usePreferenceSync(
+  owner: string | null,
+  value: GameView,
+  apply: (value: GameView) => void,
+): PreferenceSyncStatus {
   const [status, setStatus] = useState<PreferenceSyncStatus>('local');
   const [loaded, setLoaded] = useState<string | null>(null);
   /** The same as `loaded`, readable inside an in-flight load. */
   const loadedRef = useRef<string | null>(null);
-  const remote = useRef<string | null>(null), csrf = useRef(''), writing = useRef(false);
+  const remote = useRef<string | null>(null),
+    csrf = useRef(''),
+    writing = useRef(false);
   /** A local change the account has not received yet, from the edit until its save succeeds. */
   const unsaved = useRef(false);
   const latest = useRef({ value, apply });

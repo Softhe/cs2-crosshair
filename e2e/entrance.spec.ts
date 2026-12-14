@@ -4,10 +4,15 @@ test('page sections keep their layout when the intro restores scrolling', async 
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.locator('.header').waitFor();
   await page.evaluate(() => document.fonts.ready);
-  const measure = () => page.locator('.header,.menu-nav,.page-heading,.workspace,.preview-section,.sidebar').evaluateAll(elements => elements.map(element => {
-    const rect = element.getBoundingClientRect();
-    return { element: element.className, x: rect.x, y: rect.y, width: rect.width, height: rect.height };
-  }));
+  const measure = () =>
+    page
+      .locator('.header,.menu-nav,.page-heading,.workspace,.preview-section,.sidebar')
+      .evaluateAll((elements) =>
+        elements.map((element) => {
+          const rect = element.getBoundingClientRect();
+          return { element: element.className, x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+        }),
+      );
   await expect(page.locator('#entrance')).toBeVisible();
   const during = await measure();
   await expect(page.locator('#entrance')).toBeHidden({ timeout: 10000 });
@@ -22,11 +27,17 @@ test('reduced motion skips the intro on a first visit', async ({ page }) => {
   await expect(page.locator('#root')).not.toHaveAttribute('inert');
   // A played-then-dismissed intro is hidden with an empty source too; these only hold if it never started.
   expect(await page.locator('#entrance').getAttribute('class')).toBeNull();
-  expect(await page.locator('#root').evaluate(element => element.classList.contains('entrance-pending'))).toBe(false);
-  expect(await page.locator('#entrance video').evaluate(element => (element as HTMLVideoElement).currentSrc)).toBe('');
+  expect(
+    await page.locator('#root').evaluate((element) => element.classList.contains('entrance-pending')),
+  ).toBe(false);
+  expect(
+    await page.locator('#entrance video').evaluate((element) => (element as HTMLVideoElement).currentSrc),
+  ).toBe('');
 });
 
-test('intro crossfades into the editor before playback ends, even when replayed under reduced motion', async ({ page }) => {
+test('intro crossfades into the editor before playback ends, even when replayed under reduced motion', async ({
+  page,
+}) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/?intro=preview', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => {
@@ -43,11 +54,15 @@ test('intro crossfades into the editor before playback ends, even when replayed 
 async function expectIntro(page: import('@playwright/test').Page) {
   await expect(page.locator('#entrance')).toBeVisible();
   await expect(page.locator('#entrance button')).toHaveCount(0);
-  await expect.poll(() => page.locator('#entrance video').evaluate(element => {
-    const video = element as HTMLVideoElement;
-    return video.videoWidth === 1920 && !video.paused && video.currentTime > 0;
-  })).toBe(true);
-  const playback = await page.locator('#entrance video').evaluate(element => {
+  await expect
+    .poll(() =>
+      page.locator('#entrance video').evaluate((element) => {
+        const video = element as HTMLVideoElement;
+        return video.videoWidth === 1920 && !video.paused && video.currentTime > 0;
+      }),
+    )
+    .toBe(true);
+  const playback = await page.locator('#entrance video').evaluate((element) => {
     const video = element as HTMLVideoElement;
     return { rate: video.playbackRate, loop: video.loop, duration: video.duration };
   });
@@ -59,12 +74,17 @@ async function expectIntro(page: import('@playwright/test').Page) {
 }
 
 test('a shared crosshair link skips the intro and leaves it for a later plain visit', async ({ page }) => {
-  for (const path of ['/?code=CSxkMfFVRUG6fRehdb2CvLNuajHopsuAQ5O38aVLPTTPHj', '/CSxkMfFVRUG6fRehdb2CvLNuajHopsuAQ5O38aVLPTTPHj']) {
+  for (const path of [
+    '/?code=CSxkMfFVRUG6fRehdb2CvLNuajHopsuAQ5O38aVLPTTPHj',
+    '/CSxkMfFVRUG6fRehdb2CvLNuajHopsuAQ5O38aVLPTTPHj',
+  ]) {
     await page.goto(path, { waitUntil: 'domcontentloaded' });
     await page.locator('.header').waitFor();
     await expect(page.locator('#entrance')).toBeHidden();
     await expect(page.locator('#root')).not.toHaveAttribute('inert');
-    expect(await page.locator('#entrance video').evaluate(element => (element as HTMLVideoElement).currentSrc)).toBe('');
+    expect(
+      await page.locator('#entrance video').evaluate((element) => (element as HTMLVideoElement).currentSrc),
+    ).toBe('');
   }
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expectIntro(page);
@@ -79,7 +99,9 @@ test('shortened intro plays on the first visit only, not on refresh or return', 
     await page.locator('.header').waitFor();
     await expect(page.locator('#entrance')).toBeHidden();
     await expect(page.locator('#root')).not.toHaveAttribute('inert');
-    expect(await page.locator('#entrance video').evaluate(element => (element as HTMLVideoElement).currentSrc)).toBe('');
+    expect(
+      await page.locator('#entrance video').evaluate((element) => (element as HTMLVideoElement).currentSrc),
+    ).toBe('');
   }
 });
 
@@ -93,8 +115,8 @@ test('intro can be replayed on demand with ?intro=preview', async ({ page }) => 
 });
 
 test('stalled video cannot block the editor', async ({ page }) => {
-  await page.route('**/operation_loading.webm', async route => {
-    await new Promise(resolve => setTimeout(resolve, 4000));
+  await page.route('**/operation_loading.webm', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 4000));
     await route.abort();
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -103,7 +125,7 @@ test('stalled video cannot block the editor', async ({ page }) => {
 });
 
 test('failed video releases the editor', async ({ page }) => {
-  await page.route('**/operation_loading.webm', route => route.abort());
+  await page.route('**/operation_loading.webm', (route) => route.abort());
   await page.goto('/');
   await expect(page.locator('#entrance')).toBeHidden({ timeout: 10000 });
   await expect(page.locator('#root')).not.toHaveAttribute('inert');

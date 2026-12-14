@@ -15,7 +15,9 @@ export class LibraryStorageError extends Error {
 export class SyncRateLimitError extends Error {
   constructor(readonly retryAfterSeconds: number) {
     const minutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
-    super(`Too many sync attempts. Your changes are saved on this device and will sync automatically in about ${minutes} minute${minutes === 1 ? '' : 's'}.`);
+    super(
+      `Too many sync attempts. Your changes are saved on this device and will sync automatically in about ${minutes} minute${minutes === 1 ? '' : 's'}.`,
+    );
   }
 }
 export function retryAfterSeconds(response: Response): number {
@@ -175,7 +177,10 @@ export class SyncUnavailableError extends Error {
 }
 /** Wait before the next automatic attempt after `failures` consecutive outages: 5s doubling to 5 minutes, never less than the server asked. */
 export function outageRetryMs(failures: number, retryAfterSeconds = 0): number {
-  return Math.max(Math.min(300_000, 5000 * 2 ** Math.max(0, failures - 1)), Math.min(retryAfterSeconds, 3600) * 1000);
+  return Math.max(
+    Math.min(300_000, 5000 * 2 ** Math.max(0, failures - 1)),
+    Math.min(retryAfterSeconds, 3600) * 1000,
+  );
 }
 async function fetchLibrary(url: string, init: RequestInit = {}, retries = 3): Promise<Response> {
   let retryAfter = 0;
@@ -348,7 +353,8 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
           scheduleRetry(id, outageRetryMs(++outages.current, cause.retryAfterSeconds));
         // The scheduled retry reads the stored queue, so it also carries any edit that asked for a rerun;
         // running that rerun now would skip the wait.
-        if (cause instanceof SyncRateLimitError || cause instanceof SyncUnavailableError) rerun.current = false;
+        if (cause instanceof SyncRateLimitError || cause instanceof SyncUnavailableError)
+          rerun.current = false;
       }
     } finally {
       busy.current = false;

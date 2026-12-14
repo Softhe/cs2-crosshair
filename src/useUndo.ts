@@ -6,9 +6,16 @@ export const UNDO_GROUP_MS = 1000;
 export type UndoGroup = { key: string; at: number } | null;
 
 /** Pure push step: a grouped change continuing the previous group keeps the existing entry. */
-export function pushUndo(items: Settings[], prev: Settings, last: UndoGroup, group: string | undefined, now: number): { items: Settings[]; last: UndoGroup } {
+export function pushUndo(
+  items: Settings[],
+  prev: Settings,
+  last: UndoGroup,
+  group: string | undefined,
+  now: number,
+): { items: Settings[]; last: UndoGroup } {
   const next = group ? { key: group, at: now } : null;
-  if (group && last && last.key === group && now - last.at < UNDO_GROUP_MS && items.length) return { items, last: next };
+  if (group && last && last.key === group && now - last.at < UNDO_GROUP_MS && items.length)
+    return { items, last: next };
   return { items: [...items.slice(-29), prev], last: next };
 }
 
@@ -18,7 +25,8 @@ export function useUndo(settings: Settings) {
   const last = useRef<UndoGroup>(null);
   const push = useCallback(
     (prev: Settings = settings, group?: string) => {
-      const now = Date.now(), previous = last.current;
+      const now = Date.now(),
+        previous = last.current;
       last.current = group ? { key: group, at: now } : null;
       setUndo((items) => pushUndo(items, prev, previous, group, now).items);
     },
@@ -34,6 +42,9 @@ export function useUndo(settings: Settings) {
     },
     [undo],
   );
-  const clear = useCallback(() => { last.current = null; setUndo([]); }, []);
+  const clear = useCallback(() => {
+    last.current = null;
+    setUndo([]);
+  }, []);
   return { undo, setUndo, push, goBack, canUndo: undo.length > 0, clear };
 }

@@ -1,4 +1,12 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 
 export type ChoiceOption = {
@@ -23,7 +31,14 @@ type Common = {
  * A yes/no setting as a switch. The current option's name stays visible beside it, so "Always On"
  * style labels still read the way CS2 words them.
  */
-export function Switch({ id, label, value, options, onChange, describedBy }: Common & { options: readonly ChoiceOption[] }) {
+export function Switch({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+  describedBy,
+}: Common & { options: readonly ChoiceOption[] }) {
   const on = options.find((o) => o.value === 1)!;
   const off = options.find((o) => o.value === 0)!;
   const checked = value === 1;
@@ -48,11 +63,26 @@ export function Switch({ id, label, value, options, onChange, describedBy }: Com
 }
 
 /** Two or three short choices side by side, one click each. */
-export function Segmented({ id, label, value, options, onChange, describedBy }: Common & { options: readonly ChoiceOption[] }) {
+export function Segmented({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+  describedBy,
+}: Common & { options: readonly ChoiceOption[] }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const index = Math.max(0, options.findIndex((o) => o.value === value));
+  const index = Math.max(
+    0,
+    options.findIndex((o) => o.value === value),
+  );
   const move = (e: KeyboardEvent, from: number) => {
-    const delta = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    const delta =
+      e.key === 'ArrowRight' || e.key === 'ArrowDown'
+        ? 1
+        : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+          ? -1
+          : 0;
     if (!delta) return;
     e.preventDefault();
     const next = (from + delta + options.length) % options.length;
@@ -96,14 +126,24 @@ export function Segmented({ id, label, value, options, onChange, describedBy }: 
  * A select-only combobox (WAI-ARIA 1.2 pattern) with a styled list, replacing the browser's native
  * popup, which cannot be themed. Focus stays on the trigger; the list follows aria-activedescendant.
  */
-export function Select({ id, label, value, options, onChange, describedBy }: Common & { options: readonly ChoiceOption[] }) {
+export function Select({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+  describedBy,
+}: Common & { options: readonly ChoiceOption[] }) {
   const listId = useId();
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const typed = useRef({ text: '', at: 0 });
   const [open, setOpen] = useState(false);
   const [above, setAbove] = useState(false);
-  const selectedIndex = Math.max(0, options.findIndex((o) => o.value === value));
+  const selectedIndex = Math.max(
+    0,
+    options.findIndex((o) => o.value === value),
+  );
   const [active, setActive] = useState(selectedIndex);
   const selected = options[selectedIndex];
   const optionId = (i: number) => `${listId}-${i}`;
@@ -134,7 +174,9 @@ export function Select({ id, label, value, options, onChange, describedBy }: Com
 
   useEffect(() => {
     if (!open) return;
-    list.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+    list.current
+      ?.querySelector<HTMLElement>(`[data-index="${active}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
   }, [open, active]);
 
   useEffect(() => {
@@ -222,7 +264,11 @@ export function Select({ id, label, value, options, onChange, describedBy }: Com
   };
 
   return (
-    <div className={`select${open ? ' is-open' : ''}${above ? ' opens-up' : ''}`} ref={root} data-value={value}>
+    <div
+      className={`select${open ? ' is-open' : ''}${above ? ' opens-up' : ''}`}
+      ref={root}
+      data-value={value}
+    >
       <button
         type="button"
         id={id}
@@ -241,7 +287,15 @@ export function Select({ id, label, value, options, onChange, describedBy }: Com
         <span className="select-value">{selected?.label}</span>
         <ChevronDown className="select-chevron" size={16} aria-hidden="true" />
       </button>
-      <ul id={listId} ref={list} role="listbox" aria-label={`${label} options`} className="select-list" hidden={!open} tabIndex={-1}>
+      <ul
+        id={listId}
+        ref={list}
+        role="listbox"
+        aria-label={`${label} options`}
+        className="select-list"
+        hidden={!open}
+        tabIndex={-1}
+      >
         {options.map((o, i) => {
           const heading = o.group && o.group !== options[i - 1]?.group ? o.group : null;
           return [

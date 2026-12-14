@@ -15,7 +15,8 @@ export function usePreviewState(screenHeight: number, notify: Notify) {
   const display = useDisplayEstimate();
   // Until the visitor picks a resolution, start from their monitor's own instead of assuming one.
   const [gameViewPreference, setGameViewPreference] = useState(() =>
-    gameView(read('game-view', null) ?? { width: display.width, height: display.height }));
+    gameView(read('game-view', null) ?? { width: display.width, height: display.height }),
+  );
   useEffect(() => {
     write('game-view', gameViewPreference);
   }, [gameViewPreference]);
@@ -43,8 +44,25 @@ export function usePreviewState(screenHeight: number, notify: Notify) {
   };
 
   return {
-    map, setMap, zoom, setZoom, dynamic, setDynamic, previewMode, setPreviewMode, display,
-    gameViewPreference, setGameViewPreference, effectiveHeight, stretch, previewStatus, setPreviewStatus,
-    previewExpanded, setPreviewExpanded, mapRef, fullscreen, toggleFullscreen,
+    map,
+    setMap,
+    zoom,
+    setZoom,
+    dynamic,
+    setDynamic,
+    previewMode,
+    setPreviewMode,
+    display,
+    gameViewPreference,
+    setGameViewPreference,
+    effectiveHeight,
+    stretch,
+    previewStatus,
+    setPreviewStatus,
+    previewExpanded,
+    setPreviewExpanded,
+    mapRef,
+    fullscreen,
+    toggleFullscreen,
   };
 }

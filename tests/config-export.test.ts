@@ -6,7 +6,11 @@ import { commandsArray, defaults } from '../src/model.ts';
 test('config export names files after the alias and defaults safely', () => {
   const named = downloadConfig(defaults, 'team_green');
   assert.ok(named.includes('// alias team_green "exec crosshair_team_green.cfg"'));
-  assert.ok(named.includes('// Add the alias line to autoexec.cfg without //, then type team_green in the console to load this file.'));
+  assert.ok(
+    named.includes(
+      '// Add the alias line to autoexec.cfg without //, then type team_green in the console to load this file.',
+    ),
+  );
   const fallback = downloadConfig(defaults, '');
   assert.ok(fallback.includes('// alias my_crosshair "exec crosshair.cfg"'));
   assert.ok(!fallback.includes('crosshair_.cfg'));

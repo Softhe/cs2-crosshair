@@ -2,7 +2,8 @@ import { encode } from './codec';
 import { commandsArray, safeAlias, type Settings } from './model';
 
 export function downloadConfig(settings: Settings, name: string): string {
-  const alias = safeAlias(name), shortcut = alias || 'my_crosshair';
+  const alias = safeAlias(name),
+    shortcut = alias || 'my_crosshair';
   const filename = alias ? `crosshair_${alias}.cfg` : 'crosshair.cfg';
   return [
     '// delli.cc Crosshair Studio',

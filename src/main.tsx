@@ -1,54 +1,61 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
-import { ArrowUpDown, Crosshair, Copy, Download } from "lucide-react";
-import { studioStart, commands, safeAlias, type Settings } from "./model";
-import { encode } from "./codec";
-import { downloadConfig } from "./config-export";
-import { copyText } from "./clipboard";
-import { read, settingsKey, write, validateLibrary, type Saved } from "./storage";
-import { useLibrarySync } from "./library-sync";
-import { usePreferenceSync } from "./preference-sync";
-import { backupFile, BACKUP_MAX_BYTES, backupMergeMessage, mergeBackupDetails, parseBackup, type BackupMerge } from "./library-backup";
-import { LibraryView } from "./LibraryView";
-import { download, initial, message } from "./startup";
-import { useUndo } from "./useUndo";
-import { useToast } from "./useToast";
-import { usePreviewState } from "./usePreviewState";
-import { useFavorites } from "./useFavorites";
-import { useImport } from "./useImport";
-import { SHEET_QUERY, useTransferSheet } from "./useTransferSheet";
-import { Header, type View } from "./components/Header";
-import { ImportBar } from "./components/ImportBar";
-import { MapPreview } from "./components/MapPreview";
-import { SaveFavorite } from "./components/SaveFavorite";
-import { SettingsList } from "./components/SettingsList";
-import { Dialogs } from "./components/Dialogs";
-import { Toast } from "./components/Toast";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { ArrowUpDown, Crosshair, Copy, Download } from 'lucide-react';
+import { studioStart, commands, safeAlias, type Settings } from './model';
+import { encode } from './codec';
+import { downloadConfig } from './config-export';
+import { copyText } from './clipboard';
+import { read, settingsKey, write, validateLibrary, type Saved } from './storage';
+import { useLibrarySync } from './library-sync';
+import { usePreferenceSync } from './preference-sync';
+import {
+  backupFile,
+  BACKUP_MAX_BYTES,
+  backupMergeMessage,
+  mergeBackupDetails,
+  parseBackup,
+  type BackupMerge,
+} from './library-backup';
+import { LibraryView } from './LibraryView';
+import { download, initial, message } from './startup';
+import { useUndo } from './useUndo';
+import { useToast } from './useToast';
+import { usePreviewState } from './usePreviewState';
+import { useFavorites } from './useFavorites';
+import { useImport } from './useImport';
+import { SHEET_QUERY, useTransferSheet } from './useTransferSheet';
+import { Header, type View } from './components/Header';
+import { ImportBar } from './components/ImportBar';
+import { MapPreview } from './components/MapPreview';
+import { SaveFavorite } from './components/SaveFavorite';
+import { SettingsList } from './components/SettingsList';
+import { Dialogs } from './components/Dialogs';
+import { Toast } from './components/Toast';
 
-import "./tokens.css";
-import "./style.css";
-import "./layout.css";
-import "./steam-account.css";
-import "./controls.css";
-import "@fontsource/inter/latin-400.css";
-import "@fontsource/inter/latin-500.css";
-import "@fontsource/inter/latin-600.css";
-import "@fontsource/jetbrains-mono/latin-400.css";
+import './tokens.css';
+import './style.css';
+import './layout.css';
+import './steam-account.css';
+import './controls.css';
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-500.css';
+import '@fontsource/inter/latin-600.css';
+import '@fontsource/jetbrains-mono/latin-400.css';
 
 // The pro list carries ~1000 players' data; load it only when the tab opens.
-const ProsView = lazy(() => import("./ProsView"));
+const ProsView = lazy(() => import('./ProsView'));
 
 const viewFromUrl = (): View => {
-  const view = new URLSearchParams(location.search).get("view");
-  return view === "library" || view === "pros" ? view : "editor";
+  const view = new URLSearchParams(location.search).get('view');
+  return view === 'library' || view === 'pros' ? view : 'editor';
 };
 
 function App() {
   const [start] = useState(initial);
   const [s, setSettings] = useState(start.settings);
   const undoHistory = useUndo(s);
-  const [alias, setAlias] = useState(() => read<string>("alias", ""));
-  let aliasError = "";
+  const [alias, setAlias] = useState(() => read<string>('alias', ''));
+  let aliasError = '';
   try {
     safeAlias(alias);
   } catch (e) {
@@ -57,20 +64,20 @@ function App() {
   const code = encode(s);
 
   const { toast, toastTone, notify, setToast } = useToast(() => {
-    const steamFailed = new URLSearchParams(location.search).get("steam") === "failed";
+    const steamFailed = new URLSearchParams(location.search).get('steam') === 'failed';
     return {
       text: steamFailed
-        ? "Steam sign-in was not completed. Try again using the Steam button in the header."
-        : (start.error ?? start.note ?? ""),
-      tone: start.error || steamFailed ? "error" : start.note ? "warning" : "info",
+        ? 'Steam sign-in was not completed. Try again using the Steam button in the header.'
+        : (start.error ?? start.note ?? ''),
+      tone: start.error || steamFailed ? 'error' : start.note ? 'warning' : 'info',
     };
   });
   const preview = usePreviewState(s.cl_crosshair_screen_height, notify);
 
-  const [modal, setModal] = useState<"help" | null>(null);
+  const [modal, setModal] = useState<'help' | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const modalTrigger = useRef<HTMLElement | null>(null);
-  function openModal(kind: "help", trigger: HTMLElement) {
+  function openModal(kind: 'help', trigger: HTMLElement) {
     modalTrigger.current = trigger;
     setModal(kind);
   }
@@ -86,7 +93,7 @@ function App() {
 
   const [guestLibrary, setGuestLibrary] = useState<Saved[]>(() => {
     try {
-      return validateLibrary(read("library", []));
+      return validateLibrary(read('library', []));
     } catch {
       return [];
     }
@@ -104,14 +111,14 @@ function App() {
     if (next === view) return;
     setViewState(next);
     const url = new URL(location.href);
-    if (next !== "editor") url.searchParams.set("view", next);
-    else url.searchParams.delete("view");
-    history.pushState(null, "", url.pathname + url.search + url.hash);
+    if (next !== 'editor') url.searchParams.set('view', next);
+    else url.searchParams.delete('view');
+    history.pushState(null, '', url.pathname + url.search + url.hash);
   }
   useEffect(() => {
     const onPop = () => setViewState(viewFromUrl());
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
   }, []);
 
   function change(key: string, value: number) {
@@ -125,20 +132,27 @@ function App() {
   }
   function reset() {
     load({ ...studioStart });
-    notify("Crosshair reset to the studio defaults.", "success");
+    notify('Crosshair reset to the studio defaults.', 'success');
   }
   function goBack() {
     undoHistory.goBack(setSettings);
   }
 
   const favorites = useFavorites({
-    s, alias, aliasError, setAlias, sync, notify, load, openEditor: () => setView("editor"),
+    s,
+    alias,
+    aliasError,
+    setAlias,
+    sync,
+    notify,
+    load,
+    openEditor: () => setView('editor'),
   });
   const sheet = useTransferSheet();
   // The sheet belongs to the editor. Leaving it (a header tab or browser Back) closes the sheet,
   // which also lifts the inert it put on the header and footer.
   useEffect(() => {
-    if (view !== "editor") sheet.hide();
+    if (view !== 'editor') sheet.hide();
   }, [view]);
   const imports = useImport({
     s,
@@ -156,37 +170,37 @@ function App() {
     notify,
   });
 
-  const [rating, setRating] = useState(() => read<number>("rating", 0));
-  const [note, setNote] = useState(() => read<string>("feedback-note", ""));
+  const [rating, setRating] = useState(() => read<number>('rating', 0));
+  const [note, setNote] = useState(() => read<string>('feedback-note', ''));
   const backupInput = useRef<HTMLInputElement>(null);
   const cfgInput = useRef<HTMLInputElement>(null);
 
   const [draftSaved, setDraftSaved] = useState(true);
   const draftWasSaved = useRef(true);
   useEffect(() => {
-    const saved = write("draft", s);
+    const saved = write('draft', s);
     setDraftSaved(saved);
     const failedNow = !saved && draftWasSaved.current;
     draftWasSaved.current = saved;
-    if (failedNow) notify("Browser storage is unavailable. Export a config to keep your changes.", "error");
+    if (failedNow) notify('Browser storage is unavailable. Export a config to keep your changes.', 'error');
   }, [s]);
   useEffect(() => {
-    write("alias", alias);
+    write('alias', alias);
   }, [alias]);
   useEffect(() => {
     document
-      .querySelector("meta[name=theme-color]")
-      ?.setAttribute("content", getComputedStyle(document.documentElement).getPropertyValue("--back").trim());
+      .querySelector('meta[name=theme-color]')
+      ?.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--back').trim());
   }, []);
 
   async function copy(text: string, label: string) {
-    if (await copyText(text)) notify(`${label} copied.`, "success");
-    else notify("Clipboard access failed. Select and copy the text manually.", "error");
+    if (await copyText(text)) notify(`${label} copied.`, 'success');
+    else notify('Clipboard access failed. Select and copy the text manually.', 'error');
   }
   function showAliasField() {
-    const panel = document.querySelector<HTMLDetailsElement>(".export-advanced");
+    const panel = document.querySelector<HTMLDetailsElement>('.export-advanced');
     if (panel) panel.open = true;
-    document.getElementById("alias")?.focus();
+    document.getElementById('alias')?.focus();
   }
   // In the sheet layout the alias field is hidden until the sheet opens; focus it once it has.
   const aliasFocusPending = useRef(false);
@@ -200,14 +214,17 @@ function App() {
     sheet.hide();
     // After the sheet has closed and handed focus back, so the name field keeps it.
     requestAnimationFrame(() => {
-      const disclosure = document.querySelector<HTMLDetailsElement>(".save-disclosure");
+      const disclosure = document.querySelector<HTMLDetailsElement>('.save-disclosure');
       if (!disclosure) return;
       disclosure.open = true;
-      const name = document.getElementById("saved-name") as HTMLInputElement | null;
+      const name = document.getElementById('saved-name') as HTMLInputElement | null;
       name?.focus({ preventScroll: true });
       // The suggested name is selected, so typing replaces it.
       name?.select();
-      name?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+      name?.scrollIntoView({
+        block: 'center',
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      });
     });
   }
   function exportCfg() {
@@ -216,30 +233,34 @@ function App() {
         aliasFocusPending.current = true;
         sheet.show();
       } else showAliasField();
-      notify(aliasError, "error");
+      notify(aliasError, 'error');
       return;
     }
-    download(downloadConfig(s, alias), alias.trim() ? `crosshair_${alias.trim()}.cfg` : "crosshair.cfg");
-    notify("Config downloaded.", "success");
+    download(downloadConfig(s, alias), alias.trim() ? `crosshair_${alias.trim()}.cfg` : 'crosshair.cfg');
+    notify('Config downloaded.', 'success');
   }
   function shareLinkFor(settings: Settings) {
-    const url = new URL("/", location.origin);
-    url.searchParams.set("code", encode(settings));
-    url.searchParams.set("settings", JSON.stringify(settings));
+    const url = new URL('/', location.origin);
+    url.searchParams.set('code', encode(settings));
+    url.searchParams.set('settings', JSON.stringify(settings));
     return url.toString();
   }
   const shareLink = () => shareLinkFor(s);
   /** Download a named crosshair as a config named after it, with a matching alias when the name allows one. */
   function exportNamed(name: string, settings: Settings) {
-    let itemAlias = name.trim().replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48);
-    if (/^[0-9]/.test(itemAlias)) itemAlias = ("_" + itemAlias).slice(0, 48);
+    let itemAlias = name
+      .trim()
+      .replace(/[^A-Za-z0-9_]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 48);
+    if (/^[0-9]/.test(itemAlias)) itemAlias = ('_' + itemAlias).slice(0, 48);
     try {
       safeAlias(itemAlias);
     } catch {
-      itemAlias = "";
+      itemAlias = '';
     }
-    download(downloadConfig(settings, itemAlias), itemAlias ? `crosshair_${itemAlias}.cfg` : "crosshair.cfg");
-    notify(itemAlias ? `Config downloaded as crosshair_${itemAlias}.cfg.` : "Config downloaded.", "success");
+    download(downloadConfig(settings, itemAlias), itemAlias ? `crosshair_${itemAlias}.cfg` : 'crosshair.cfg');
+    notify(itemAlias ? `Config downloaded as crosshair_${itemAlias}.cfg.` : 'Config downloaded.', 'success');
   }
   /** Open a pro's crosshair in the editor as a fresh draft named after the player. */
   function editNamed(name: string, settings: Settings) {
@@ -248,10 +269,12 @@ function App() {
     // When these settings are already a favorite, the save panel describes that entry, so show its name
     // (set here too, because the sync effect in useFavorites does not re-run if the editor already held them).
     const key = settingsKey(settings);
-    favorites.setSavedName(library.find((item) => item.favorite && settingsKey(item.settings) === key)?.name ?? name);
+    favorites.setSavedName(
+      library.find((item) => item.favorite && settingsKey(item.settings) === key)?.name ?? name,
+    );
     favorites.remember(settings, name);
-    setView("editor");
-    window.scrollTo({ top: 0, behavior: "instant" });
+    setView('editor');
+    window.scrollTo({ top: 0, behavior: 'instant' });
     notify(`${name}'s crosshair loaded.`);
   }
   const savedKeys = useMemo(
@@ -261,10 +284,10 @@ function App() {
 
   async function restoreBackup(file: File) {
     try {
-      if (file.size > BACKUP_MAX_BYTES) throw Error("Backup is too large.");
+      if (file.size > BACKUP_MAX_BYTES) throw Error('Backup is too large.');
       restoreBackupText(await file.text());
     } catch (error) {
-      notify(message(error), "error");
+      notify(message(error), 'error');
     }
   }
   /** Merge a backup into the library. Throws a message fit to show when the backup is invalid or cannot be saved. */
@@ -273,7 +296,7 @@ function App() {
     try {
       entries = parseBackup(text);
     } catch (error) {
-      throw Error(error instanceof SyntaxError ? "This backup is not valid JSON." : message(error));
+      throw Error(error instanceof SyntaxError ? 'This backup is not valid JSON.' : message(error));
     }
     let result: BackupMerge | undefined;
     if (
@@ -282,46 +305,46 @@ function App() {
         return result.library;
       })
     )
-      throw Error("Backup could not be saved. Free browser storage and try again.");
+      throw Error('Backup could not be saved. Free browser storage and try again.');
     const report = backupMergeMessage(result!);
     notify(report.text, report.tone);
   }
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
-      if (view !== "editor" || modal || !(event.ctrlKey || event.metaKey)) return;
-      if (event.key === "Enter") {
+      if (view !== 'editor' || modal || !(event.ctrlKey || event.metaKey)) return;
+      if (event.key === 'Enter') {
         event.preventDefault();
-        void copy(commands(s), "Console commands");
-      } else if (event.key.toLowerCase() === "z" && !event.shiftKey && !event.altKey) {
+        void copy(commands(s), 'Console commands');
+      } else if (event.key.toLowerCase() === 'z' && !event.shiftKey && !event.altKey) {
         // Text fields keep their own undo; sliders, selects and the page undo the crosshair.
         const target = event.target;
         const typing =
           target instanceof HTMLTextAreaElement ||
-          (target instanceof HTMLInputElement && !["range", "checkbox", "color"].includes(target.type)) ||
+          (target instanceof HTMLInputElement && !['range', 'checkbox', 'color'].includes(target.type)) ||
           (target instanceof HTMLElement && target.isContentEditable);
         if (typing || !undoHistory.canUndo) return;
         event.preventDefault();
         goBack();
       }
     };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
   });
 
   const validPath =
-    location.pathname === "/" ||
-    location.pathname === "/custom" ||
+    location.pathname === '/' ||
+    location.pathname === '/custom' ||
     // Chat apps and phones lower-case the prefix of a pasted link.
     (/^\/(CS[A-Za-z0-9]{44}|CSGO(-[A-Za-z0-9]{5}){5})$/i.test(location.pathname) && !start.error);
   useEffect(() => {
     const url = new URL(location.href);
-    const legacyPath = url.pathname === "/custom";
-    const failedSignIn = url.searchParams.getAll("steam").includes("failed");
+    const legacyPath = url.pathname === '/custom';
+    const failedSignIn = url.searchParams.getAll('steam').includes('failed');
     if (!legacyPath && !failedSignIn) return;
-    if (legacyPath) url.pathname = "/";
-    url.searchParams.delete("steam", "failed");
-    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+    if (legacyPath) url.pathname = '/';
+    url.searchParams.delete('steam', 'failed');
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
   }, []);
   if (!validPath)
     return (
@@ -339,13 +362,13 @@ function App() {
         view={view}
         setView={setView}
         favorites={library.filter((item) => item.favorite).length}
-        onGuide={(trigger) => openModal("help", trigger)}
+        onGuide={(trigger) => openModal('help', trigger)}
         sync={sync}
       />
-      {view === "editor" && (
+      {view === 'editor' && (
         <main
           aria-label="Crosshair editor"
-          className={`workspace combined-transfer ${preview.previewExpanded ? "preview-expanded" : ""}`}
+          className={`workspace combined-transfer ${preview.previewExpanded ? 'preview-expanded' : ''}`}
         >
           <h1 className="sr-only">Crosshair editor</h1>
           <ImportBar
@@ -414,38 +437,44 @@ function App() {
           <SaveFavorite f={favorites} />
         </main>
       )}
-      {view === "library" && (
+      {view === 'library' && (
         <LibraryView
           library={library}
           setLibrary={setLibrary}
           onLoad={favorites.editSaved}
           onCopy={(text, label) => void copy(text, label)}
-          onCopyLink={(item) => void copy(shareLinkFor(item.settings), "Share link")}
+          onCopyLink={(item) => void copy(shareLinkFor(item.settings), 'Share link')}
           onDownload={(item) => exportNamed(item.name, item.settings)}
-          onBackup={() => download(backupFile(library), "delli-crosshair-library.json", "application/json")}
+          onBackup={() => download(backupFile(library), 'delli-crosshair-library.json', 'application/json')}
           onRestore={() => backupInput.current?.click()}
           notify={notify}
           user={sync.user}
           status={sync.status}
           syncing={sync.syncing}
-          error={sync.error ?? ""}
+          error={sync.error ?? ''}
           available={sync.available}
           hasGuestFavorites={sync.hasGuestFavorites}
           onMerge={sync.mergeGuest}
           onRetry={() => {
             void sync.retry().then((ok) => {
-              if (ok) notify("Library is up to date.", "success");
+              if (ok) notify('Library is up to date.', 'success');
             });
           }}
           onSignOut={() => void sync.signOut()}
           signIn={sync.signIn}
         />
       )}
-      {view === "pros" && (
-        <Suspense fallback={<main className="collection-page" aria-busy="true"><p className="section-note">Loading pro crosshairs…</p></main>}>
+      {view === 'pros' && (
+        <Suspense
+          fallback={
+            <main className="collection-page" aria-busy="true">
+              <p className="section-note">Loading pro crosshairs…</p>
+            </main>
+          }
+        >
           <ProsView
             onCopy={(text, label) => void copy(text, label)}
-            onCopyLink={(settings) => void copy(shareLinkFor(settings), "Share link")}
+            onCopyLink={(settings) => void copy(shareLinkFor(settings), 'Share link')}
             onDownload={exportNamed}
             onEdit={editNamed}
             onSave={favorites.saveNamed}
@@ -457,17 +486,17 @@ function App() {
         <p className="privacy-note">
           <span className="live-dot" />
           {sync.user
-            ? "Drafts and other preferences stay on this device. Saved crosshairs and your in-game size setting sync to your Steam account."
-            : "Drafts and preferences stay on this device. Sign in with Steam to sync saved crosshairs."}
+            ? 'Drafts and other preferences stay on this device. Saved crosshairs and your in-game size setting sync to your Steam account.'
+            : 'Drafts and preferences stay on this device. Sign in with Steam to sync saved crosshairs.'}
         </p>
         <div className="footer-meta">
           <span>delli.cc</span>
           <span>Independent tool. Not affiliated with Valve.</span>
         </div>
       </footer>
-      {view === "editor" && (
+      {view === 'editor' && (
         <div className="mobile-actions">
-          <button onClick={() => void copy(code, "Share code")}>
+          <button onClick={() => void copy(code, 'Share code')}>
             <Copy size={15} />
             Copy code
           </button>
@@ -486,7 +515,7 @@ function App() {
           </button>
         </div>
       )}
-      <Toast text={toast} tone={toastTone} onDismiss={() => setToast("")} />
+      <Toast text={toast} tone={toastTone} onDismiss={() => setToast('')} />
       <Dialogs
         dialogRef={dialogRef}
         modal={modal}
@@ -506,7 +535,7 @@ function App() {
         aria-label="Library backup file"
         onChange={(e) => {
           const file = e.target.files?.[0];
-          e.target.value = "";
+          e.target.value = '';
           if (file) void restoreBackup(file);
         }}
       />
@@ -520,11 +549,11 @@ function App() {
         aria-label="Crosshair config file"
         onChange={(e) => {
           const file = e.target.files?.[0];
-          e.target.value = "";
+          e.target.value = '';
           if (file) void imports.importFile(file);
         }}
       />
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById('root')!).render(<App />);

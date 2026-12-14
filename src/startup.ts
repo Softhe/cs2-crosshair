@@ -22,7 +22,8 @@ function savedDraft(): Settings {
 export function initial(): { settings: Settings; error?: string; note?: string } {
   const params = new URLSearchParams(location.search);
   const linked =
-    !!(params.get('code') || params.get('crosshair') || params.get('settings')) || /^\/cs/i.test(location.pathname);
+    !!(params.get('code') || params.get('crosshair') || params.get('settings')) ||
+    /^\/cs/i.test(location.pathname);
   if (!linked) return { settings: savedDraft() };
   try {
     // The importer's link decoder, so opening a link and pasting it give the same crosshair.

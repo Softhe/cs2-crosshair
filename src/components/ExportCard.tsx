@@ -41,8 +41,8 @@ export function ExportCard(p: ExportCardProps) {
         <summary>Advanced export</summary>
         <div className="advanced-export-content">
           <p className="code-hint">
-            The share code is what CS2 imports, and it carries only crosshair and scope dot settings. Links and config
-            files also keep the other menu settings, such as sniper and friendly-crosshair options.
+            The share code is what CS2 imports, and it carries only crosshair and scope dot settings. Links
+            and config files also keep the other menu settings, such as sniper and friendly-crosshair options.
           </p>
           <label className="field-label" htmlFor="alias">
             Alias name<span>Optional</span>
@@ -73,7 +73,11 @@ export function ExportCard(p: ExportCardProps) {
             <summary>
               Console commands <span>{Object.keys(p.s).length} settings</span>
             </summary>
-            <textarea readOnly value={commands(p.s).split('; ').join('\n')} aria-label="Generated console commands" />
+            <textarea
+              readOnly
+              value={commands(p.s).split('; ').join('\n')}
+              aria-label="Generated console commands"
+            />
           </details>
           <button
             className="full quiet-button"
