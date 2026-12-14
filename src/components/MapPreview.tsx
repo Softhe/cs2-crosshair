@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -10,32 +10,16 @@ import {
   Play,
   Pause,
   AlertTriangle,
-} from "lucide-react";
-import { Preview } from "../Preview";
-import type { Settings } from "../model";
-import type { PreviewMode } from "../preview-geometry";
-import { paintRasterFrame, type RasterFrame, type RenderStatus } from "../preview-renderer";
-import type { GameView } from "../preferences";
-import type { PreferenceSyncStatus } from "../preference-sync";
-import { GameViewOptions } from "./GameViewOptions";
-const maps = [
-  "dust2",
-  "nuke",
-  "mirage",
-  "ancient",
-  "anubis",
-  "cache",
-  "inferno",
-];
-const mapNames = [
-  "Dust II",
-  "Nuke",
-  "Mirage",
-  "Ancient",
-  "Anubis",
-  "Cache",
-  "Inferno",
-];
+} from 'lucide-react';
+import { Preview } from '../Preview';
+import type { Settings } from '../model';
+import type { PreviewMode } from '../preview-geometry';
+import { paintRasterFrame, type RasterFrame, type RenderStatus } from '../preview-renderer';
+import type { GameView } from '../preferences';
+import type { PreferenceSyncStatus } from '../preference-sync';
+import { GameViewOptions } from './GameViewOptions';
+const maps = ['dust2', 'nuke', 'mirage', 'ancient', 'anubis', 'cache', 'inferno'];
+const mapNames = ['Dust II', 'Nuke', 'Mirage', 'Ancient', 'Anubis', 'Cache', 'Inferno'];
 export type MapPreviewProps = {
   s: Settings;
   map: number;
@@ -52,7 +36,7 @@ export type MapPreviewProps = {
   previewMode: PreviewMode;
   setPreviewMode: (value: PreviewMode) => void;
   fullscreen: boolean;
-  modal: "help" | null;
+  modal: 'help' | null;
   previewStatus: RenderStatus;
   mapRef: RefObject<HTMLDivElement | null>;
   setPreviewStatus: (value: RenderStatus) => void;
@@ -95,9 +79,11 @@ export function MapPreview({
   setDynamic: (value: boolean) => void;
 }) {
   // A crosshair too large for the preview is drawn smaller; say so instead of leaving the zoom label wrong.
-  const shown = previewStatus.magnification ?? zoom, fitted = shown < zoom - 1e-6;
+  const shown = previewStatus.magnification ?? zoom,
+    fitted = shown < zoom - 1e-6;
   const optionsRef = useRef<HTMLDetailsElement>(null);
-  const detailRef = useRef<HTMLCanvasElement>(null), rasterRef = useRef<RasterFrame | null>(null);
+  const detailRef = useRef<HTMLCanvasElement>(null),
+    rasterRef = useRef<RasterFrame | null>(null);
   const [detailClipped, setDetailClipped] = useState(false);
   const paintDetail = useCallback((frame: RasterFrame) => {
     rasterRef.current = frame;
@@ -106,33 +92,32 @@ export function MapPreview({
   useEffect(() => {
     const canvas = detailRef.current;
     if (!canvas) return;
-    const resize = new ResizeObserver(() => { if (rasterRef.current) paintDetail(rasterRef.current); });
+    const resize = new ResizeObserver(() => {
+      if (rasterRef.current) paintDetail(rasterRef.current);
+    });
     resize.observe(canvas);
     return () => resize.disconnect();
   }, [paintDetail]);
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {
       const options = optionsRef.current;
-      if (
-        modal === null && options && event.target instanceof Node &&
-        !options.contains(event.target)
-      ) {
+      if (modal === null && options && event.target instanceof Node && !options.contains(event.target)) {
         options.open = false;
       }
     };
     const dismissOnEscape = (event: KeyboardEvent) => {
       const options = optionsRef.current;
-      if (event.key === "Escape" && modal === null && options?.open) {
+      if (event.key === 'Escape' && modal === null && options?.open) {
         options.open = false;
-        options.querySelector("summary")?.focus();
+        options.querySelector('summary')?.focus();
         event.stopPropagation();
       }
     };
-    document.addEventListener("pointerdown", dismiss);
-    document.addEventListener("keydown", dismissOnEscape);
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('keydown', dismissOnEscape);
     return () => {
-      document.removeEventListener("pointerdown", dismiss);
-      document.removeEventListener("keydown", dismissOnEscape);
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('keydown', dismissOnEscape);
     };
   }, [modal]);
   // Fullscreen hides the toolbar, so the zoom choices are repeated over the map there.
@@ -141,7 +126,7 @@ export function MapPreview({
       {[1, 2, 4, 8].map((n) => (
         <button
           key={n}
-          className={zoom === n ? "active" : ""}
+          className={zoom === n ? 'active' : ''}
           onClick={() => setZoom(n)}
           aria-label={`${n}x preview zoom`}
           aria-pressed={zoom === n}
@@ -156,12 +141,12 @@ export function MapPreview({
       <div className="preview-toolbar">
         <button
           className="mobile-preview-toggle"
-          aria-label={previewExpanded ? "Compact preview" : "Expand preview"}
+          aria-label={previewExpanded ? 'Compact preview' : 'Expand preview'}
           aria-expanded={previewExpanded}
           onClick={() => setPreviewExpanded(!previewExpanded)}
         >
           <span>
-            {previewExpanded ? "Compact" : "Expand"}
+            {previewExpanded ? 'Compact' : 'Expand'}
             <span className="wide-label"> preview</span>
           </span>
         </button>
@@ -169,7 +154,18 @@ export function MapPreview({
           <span className="live-dot" />
           LIVE PREVIEW
         </span>
-        <small className="preview-target">{gameView.enabled ? <>{gameView.width}×{gameView.height}<span className="wide-label">{gameView.stretched ? " stretched" : " in game"}</span></> : <>{effectiveHeight}p<span className="wide-label"> as designed</span></>}</small>
+        <small className="preview-target">
+          {gameView.enabled ? (
+            <>
+              {gameView.width}×{gameView.height}
+              <span className="wide-label">{gameView.stretched ? ' stretched' : ' in game'}</span>
+            </>
+          ) : (
+            <>
+              {effectiveHeight}p<span className="wide-label"> as designed</span>
+            </>
+          )}
+        </small>
         {zoomButtons}
         <button
           className="fullscreen-button"
@@ -186,15 +182,23 @@ export function MapPreview({
             // On short viewports the panel can open below the fold; bring it into view.
             if (event.currentTarget.open)
               event.currentTarget
-                .querySelector(".preview-options-panel")
-                ?.scrollIntoView({ block: "nearest" });
+                .querySelector('.preview-options-panel')
+                ?.scrollIntoView({ block: 'nearest' });
           }}
         >
           <summary aria-label="Preview options">
-            <span><span className="wide-label">Preview </span>options</span> <ChevronDown size={14} aria-hidden="true" />
+            <span>
+              <span className="wide-label">Preview </span>options
+            </span>{' '}
+            <ChevronDown size={14} aria-hidden="true" />
           </summary>
           <div className="preview-options-panel">
-            <GameViewOptions view={gameView} setView={setGameView} monitor={display} syncStatus={gameViewSync} />
+            <GameViewOptions
+              view={gameView}
+              setView={setGameView}
+              monitor={display}
+              syncStatus={gameViewSync}
+            />
             <select
               aria-label="Preview mode"
               value={previewMode}
@@ -203,32 +207,24 @@ export function MapPreview({
               <option value="crosshair">Crosshair</option>
               <option value="scope">Scope dot</option>
             </select>
-            <button
-              className="dynamic-button"
-              aria-pressed={dynamic}
-              onClick={() => setDynamic(!dynamic)}
-            >
-              {dynamic ? <Pause size={14} /> : <Play size={14} />}{" "}
-              {dynamic ? "Stop" : "Start"} dynamic preview
+            <button className="dynamic-button" aria-pressed={dynamic} onClick={() => setDynamic(!dynamic)}>
+              {dynamic ? <Pause size={14} /> : <Play size={14} />} {dynamic ? 'Stop' : 'Start'} dynamic
+              preview
             </button>
 
             <div className="preview-caption">
               <span>Estimated preview. Verify the final crosshair in CS2.</span>
               <span>
-                {zoom}x /{" "}
+                {zoom}x /{' '}
                 {gameView.enabled
-                  ? `${gameView.width} × ${gameView.height}${gameView.stretched ? " stretched" : ""}`
+                  ? `${gameView.width} × ${gameView.height}${gameView.stretched ? ' stretched' : ''}`
                   : `${effectiveHeight}p as designed`}
               </span>
             </div>
           </div>
         </details>
       </div>
-      <div
-        ref={mapRef}
-        className="map-preview"
-        style={{ backgroundImage: `url(/maps/${maps[map]}.webp)` }}
-      >
+      <div ref={mapRef} className="map-preview" style={{ backgroundImage: `url(/maps/${maps[map]}.webp)` }}>
         <div className="map-label">
           <span>{mapNames[map]}</span>
           <small>Crosshair preview</small>
@@ -252,11 +248,7 @@ export function MapPreview({
         >
           <ChevronLeft size={28} />
         </button>
-        <button
-          className="map-arrow next"
-          aria-label="Next map"
-          onClick={() => setMap((map + 1) % 7)}
-        >
+        <button className="map-arrow next" aria-label="Next map" onClick={() => setMap((map + 1) % 7)}>
           <ChevronRight size={28} />
         </button>
         {fullscreen && (
@@ -274,9 +266,11 @@ export function MapPreview({
         )}
         <div className="detail-preview">
           <span>
-            {detailClipped ? "4× detail · cropped" : "4× detail"}
+            {detailClipped ? '4× detail · cropped' : '4× detail'}
             <small className="detail-explainer">
-              {detailClipped ? "The crosshair is larger than this box. The map preview shows all of it." : "Each crosshair pixel drawn four times larger."}
+              {detailClipped
+                ? 'The crosshair is larger than this box. The map preview shows all of it.'
+                : 'Each crosshair pixel drawn four times larger.'}
             </small>
           </span>
           <div>
@@ -285,11 +279,7 @@ export function MapPreview({
         </div>
         <div className="preview-actions">
           <div>
-            <button
-              aria-label="Undo changes"
-              onClick={goBack}
-              disabled={!canUndo}
-            >
+            <button aria-label="Undo changes" onClick={goBack} disabled={!canUndo}>
               <Undo2 size={14} />
               <span>Undo changes</span>
             </button>
@@ -305,10 +295,12 @@ export function MapPreview({
           <AlertTriangle size={16} />
           <span>This crosshair is too large to preview completely.</span>
         </div>
-      ) : fitted && (
-        <div className="fit-note" role="status">
-          Too large for {zoom}×, so it is shown at {Number(shown.toFixed(2))}× to fit.
-        </div>
+      ) : (
+        fitted && (
+          <div className="fit-note" role="status">
+            Too large for {zoom}×, so it is shown at {Number(shown.toFixed(2))}× to fit.
+          </div>
+        )
       )}
     </section>
   );

@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decode, encode } from '../src/codec';
-import { filterPros, proSettings, roleList, type ProCrosshair, type ProCrosshairData } from '../src/pro-crosshairs';
+import {
+  filterPros,
+  proSettings,
+  roleList,
+  type ProCrosshair,
+  type ProCrosshairData,
+} from '../src/pro-crosshairs';
 import data from '../src/pro-crosshairs.json';
 import sources from '../scripts/pro-crosshair-sources.json';
 
@@ -36,9 +42,18 @@ const sample: ProCrosshair[] = [
 ];
 
 test('pro search matches nickname or team, ignoring case and accents, within a role', () => {
-  assert.deepEqual(filterPros(sample, 'GNOFFE', null).map((p) => p.slug), ['gnoffe']);
-  assert.deepEqual(filterPros(sample, ' vitality ', null).map((p) => p.slug), ['zywoo', 'coachy']);
-  assert.deepEqual(filterPros(sample, 'vitality', 'Coach').map((p) => p.slug), ['coachy']);
+  assert.deepEqual(
+    filterPros(sample, 'GNOFFE', null).map((p) => p.slug),
+    ['gnoffe'],
+  );
+  assert.deepEqual(
+    filterPros(sample, ' vitality ', null).map((p) => p.slug),
+    ['zywoo', 'coachy'],
+  );
+  assert.deepEqual(
+    filterPros(sample, 'vitality', 'Coach').map((p) => p.slug),
+    ['coachy'],
+  );
   assert.equal(filterPros(sample, '', null).length, sample.length);
 });
 

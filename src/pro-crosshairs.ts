@@ -18,11 +18,23 @@ export const ALL_ROLES = 0;
 export function roleList(players: readonly ProCrosshair[]): string[] {
   const order = ['Rifler', 'AWPer', 'Entry', 'IGL', 'Coach'];
   const roles = [...new Set(players.map((p) => p.role).filter(Boolean))];
-  return roles.sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || a.localeCompare(b));
+  return roles.sort(
+    (a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || a.localeCompare(b),
+  );
 }
 
 // Letters that NFKD leaves whole, so "gnoffe" still finds Gnøffe.
-const SPELLED: Record<string, string> = { ø: 'o', æ: 'ae', œ: 'oe', ß: 'ss', ł: 'l', đ: 'd', ð: 'd', þ: 'th', ı: 'i' };
+const SPELLED: Record<string, string> = {
+  ø: 'o',
+  æ: 'ae',
+  œ: 'oe',
+  ß: 'ss',
+  ł: 'l',
+  đ: 'd',
+  ð: 'd',
+  þ: 'th',
+  ı: 'i',
+};
 const fold = (text: string) =>
   text
     .toLowerCase()
@@ -31,10 +43,16 @@ const fold = (text: string) =>
     .replace(/[øæœßłđðþı]/g, (c) => SPELLED[c]!);
 
 /** Players whose nickname or team contains the search, in the source's order. */
-export function filterPros(players: readonly ProCrosshair[], search: string, role: string | null): ProCrosshair[] {
+export function filterPros(
+  players: readonly ProCrosshair[],
+  search: string,
+  role: string | null,
+): ProCrosshair[] {
   const query = fold(search.trim());
   return players.filter(
-    (p) => (!role || p.role === role) && (!query || fold(p.player).includes(query) || fold(p.team).includes(query)),
+    (p) =>
+      (!role || p.role === role) &&
+      (!query || fold(p.player).includes(query) || fold(p.team).includes(query)),
   );
 }
 

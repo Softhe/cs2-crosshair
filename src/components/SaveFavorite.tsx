@@ -2,7 +2,15 @@ import { Bookmark, Star } from 'lucide-react';
 import type { useFavorites } from '../useFavorites';
 
 export function SaveFavorite({ f }: { f: ReturnType<typeof useFavorites> }) {
-  const { currentFavorite, editingFavorite, saveSyncLabel, savedName, setSavedName, saveFavorite, updateFavorite } = f;
+  const {
+    currentFavorite,
+    editingFavorite,
+    saveSyncLabel,
+    savedName,
+    setSavedName,
+    saveFavorite,
+    updateFavorite,
+  } = f;
   return (
     <aside className="sidebar">
       <details className="save-disclosure">

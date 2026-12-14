@@ -4,7 +4,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import handler, { deploymentOrigin } from '../api/[...path].ts';
 
 test('deployment origin accepts configured and Vercel preview origins', () => {
-  assert.equal(deploymentOrigin({ PUBLIC_ORIGIN: 'https://example.com' } as NodeJS.ProcessEnv), 'https://example.com');
+  assert.equal(
+    deploymentOrigin({ PUBLIC_ORIGIN: 'https://example.com' } as NodeJS.ProcessEnv),
+    'https://example.com',
+  );
   assert.equal(
     deploymentOrigin({ VERCEL_URL: 'studio-abc123.vercel.app' } as NodeJS.ProcessEnv),
     'https://studio-abc123.vercel.app',
@@ -25,8 +28,12 @@ test('deployed handler returns 503 when the account service is unavailable', asy
     const req = { url: '/api/session', method: 'GET', headers: {} };
     const res = {
       headersSent: false,
-      writeHead: (code: number) => { status = code; },
-      end: (chunk?: unknown) => { body = String(chunk ?? ''); },
+      writeHead: (code: number) => {
+        status = code;
+      },
+      end: (chunk?: unknown) => {
+        body = String(chunk ?? '');
+      },
     };
     await handler(req as unknown as IncomingMessage, res as unknown as ServerResponse);
     assert.equal(status, 503);

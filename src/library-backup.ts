@@ -50,7 +50,12 @@ export function mergeBackupDetails(library: Saved[], entries: Saved[]): BackupMe
   const merged = limitLibrary([...library, ...added]);
   const kept = new Set(merged);
   const fitted = added.filter((item) => kept.has(item)).length;
-  return { library: merged, added: fitted, duplicates: entries.length - added.length, overLimit: added.length - fitted };
+  return {
+    library: merged,
+    added: fitted,
+    duplicates: entries.length - added.length,
+    overLimit: added.length - fitted,
+  };
 }
 
 export function mergeBackup(library: Saved[], entries: Saved[]): Saved[] {
@@ -58,9 +63,13 @@ export function mergeBackup(library: Saved[], entries: Saved[]): Saved[] {
 }
 
 /** What a restore did, in words, and how to show it. */
-export function backupMergeMessage({ added, duplicates, overLimit }: BackupMerge): { text: string; tone: 'success' | 'warning' | 'info' } {
+export function backupMergeMessage({ added, duplicates, overLimit }: BackupMerge): {
+  text: string;
+  tone: 'success' | 'warning' | 'info';
+} {
   const entries = (n: number) => `${n} ${n === 1 ? 'entry' : 'entries'}`;
-  if (!added && !overLimit) return { text: 'Everything in this backup is already in your library.', tone: 'info' };
+  if (!added && !overLimit)
+    return { text: 'Everything in this backup is already in your library.', tone: 'info' };
   const parts = [`Backup merged: ${entries(added)} added`];
   if (duplicates) parts.push(`${duplicates} already saved`);
   if (overLimit)

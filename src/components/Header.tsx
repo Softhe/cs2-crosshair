@@ -4,7 +4,13 @@ import { SteamAccount } from '../SteamAccount';
 
 export type View = 'editor' | 'library' | 'pros';
 
-export function Header({ view, setView, favorites, onGuide, sync }: {
+export function Header({
+  view,
+  setView,
+  favorites,
+  onGuide,
+  sync,
+}: {
   view: View;
   setView: (view: View) => void;
   favorites: number;

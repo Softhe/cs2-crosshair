@@ -164,7 +164,10 @@ export function LibraryView(p: Props) {
               <button onClick={p.onSignOut}>Sign out</button>
             </>
           ) : p.available ? (
-            <a className="steam-sign-in" href={`${p.signIn}?returnTo=${encodeURIComponent('/?view=library')}`}>
+            <a
+              className="steam-sign-in"
+              href={`${p.signIn}?returnTo=${encodeURIComponent('/?view=library')}`}
+            >
               <SteamMark />
               <span>
                 Sign in with Steam<span className="sr-only"> to sync your library</span>
@@ -242,7 +245,11 @@ export function LibraryView(p: Props) {
                   </span>
                 </div>
                 <div className="library-item-actions">
-                  <button aria-label={`Edit ${item.name}`} title="Open in the editor" onClick={() => p.onLoad(item)}>
+                  <button
+                    aria-label={`Edit ${item.name}`}
+                    title="Open in the editor"
+                    onClick={() => p.onLoad(item)}
+                  >
                     Edit
                   </button>
                   <button
@@ -346,7 +353,11 @@ export function LibraryView(p: Props) {
                 id="selected-code"
                 className="selected-code"
                 aria-label="Selected crosshair code"
-                onPointerDown={(e) => { e.preventDefault(); e.currentTarget.focus(); e.currentTarget.select(); }}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.focus();
+                  e.currentTarget.select();
+                }}
                 onFocus={(e) => e.currentTarget.select()}
                 onClick={(e) => e.currentTarget.select()}
                 onSelect={(e) => e.currentTarget.select()}
