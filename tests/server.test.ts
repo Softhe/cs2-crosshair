@@ -375,14 +375,19 @@ test('preview preferences are private to the account, CSRF-protected and validat
     'X-CSRF-Token': owner + '-csrf',
     'Content-Type': 'application/json',
   });
+  let revision = 0;
   const put = (preferences: unknown, init: Record<string, string> = headers('account-a')) =>
-    fetch(base + '/api/preferences', { method: 'PUT', headers: init, body: JSON.stringify({ preferences }) });
+    fetch(base + '/api/preferences', {
+      method: 'PUT',
+      headers: init,
+      body: JSON.stringify({ preferences, revision }),
+    });
   const view = { enabled: true, width: 1280, height: 960, stretched: true };
   try {
     assert.equal((await fetch(base + '/api/preferences')).status, 401);
     assert.deepEqual(
       await (await fetch(base + '/api/preferences', { headers: headers('account-a') })).json(),
-      { preferences: null },
+      { preferences: null, revision: 0 },
     );
     assert.equal(
       (await put({ gameView: view }, { ...headers('account-a'), 'X-CSRF-Token': 'wrong' })).status,
@@ -399,16 +404,19 @@ test('preview preferences are private to the account, CSRF-protected and validat
       assert.equal((await put(bad)).status, 400, JSON.stringify(bad));
     const saved = await put({ gameView: view, extra: 'dropped' });
     assert.equal(saved.status, 200);
-    assert.deepEqual(await saved.json(), { preferences: { gameView: view } });
+    assert.deepEqual(await saved.json(), { preferences: { gameView: view }, revision: t });
     assert.deepEqual(
       await (await fetch(base + '/api/preferences', { headers: headers('account-a') })).json(),
-      { preferences: { gameView: view } },
+      { preferences: { gameView: view }, revision: t },
     );
     assert.deepEqual(
       await (await fetch(base + '/api/preferences', { headers: headers('account-b') })).json(),
-      { preferences: null },
+      { preferences: null, revision: 0 },
     );
+    assert.equal((await put({ gameView: { ...view, stretched: false } })).status, 409);
+    revision = t;
     assert.equal((await put({ gameView: { ...view, stretched: false } })).status, 200);
+    assert.equal((await put({ gameView: view })).status, 409);
     assert.equal(
       (await (await fetch(base + '/api/preferences', { headers: headers('account-a') })).json()).preferences
         .gameView.stretched,

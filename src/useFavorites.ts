@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { newId } from './ids';
 import type { useLibrarySync } from './library-sync';
 import { styles, type Settings } from './model';
@@ -30,6 +30,16 @@ export function useFavorites({
   const { library, setLibrary } = sync;
   const [savedName, setSavedName] = useState('My crosshair');
   const [editingId, setEditingId] = useState<string | null>(null);
+  useEffect(() => {
+    if (
+      editingId &&
+      sync.status !== 'loading' &&
+      !library.some((item) => item.id === editingId && item.favorite)
+    ) {
+      setEditingId(null);
+      notify('This favorite was removed. Save as new to keep your changes.', 'warning');
+    }
+  }, [editingId, library, sync.status]);
   const savedAlias = aliasError ? '' : alias.trim();
 
   const awaitingSaveSync = useRef(false);
@@ -105,12 +115,16 @@ export function useFavorites({
     });
   }
 
-  const currentFavorite = library.find(
-    (item) => item.favorite && settingsKey(item.settings) === settingsKey(s),
+  const bySettings = useMemo(
+    () => new Map(library.filter((item) => item.favorite).map((item) => [settingsKey(item.settings), item])),
+    [library],
   );
+  const currentKey = useMemo(() => settingsKey(s), [s]);
+  const currentFavorite = bySettings.get(currentKey);
   useEffect(() => {
-    if (currentFavorite) setSavedName(currentFavorite.name);
-  }, [currentFavorite?.id, currentFavorite?.name]);
+    if (currentFavorite && (!editingId || editingId === currentFavorite.id))
+      setSavedName(currentFavorite.name);
+  }, [currentFavorite?.id, currentFavorite?.name, editingId]);
   const editingFavorite = library.find((item) => item.favorite && item.id === editingId);
 
   function saveFavorite() {
@@ -136,9 +150,7 @@ export function useFavorites({
 
   /** Save a crosshair from outside the editor (the pro list) under a name, without loading it. */
   function saveNamed(name: string, settings: Settings) {
-    const same = library.find(
-      (item) => item.favorite && settingsKey(item.settings) === settingsKey(settings),
-    );
+    const same = bySettings.get(settingsKey(settings));
     if (same) {
       notify(`This crosshair is already saved as ${same.name}.`, 'warning');
       return;
@@ -194,8 +206,17 @@ export function useFavorites({
       notify('Give your crosshair a name.', 'warning');
       return;
     }
-    const saved = setLibrary((items) =>
-      items.map((item) =>
+    let missing = false,
+      duplicate = '';
+    const key = settingsKey(s);
+    const saved = setLibrary((items) => {
+      missing = !items.some((item) => item.favorite && item.id === editingFavorite.id);
+      duplicate =
+        items.find(
+          (item) => item.favorite && item.id !== editingFavorite.id && settingsKey(item.settings) === key,
+        )?.name ?? '';
+      if (missing || duplicate) return items;
+      return items.map((item) =>
         item.id === editingFavorite.id
           ? {
               ...item,
@@ -205,8 +226,17 @@ export function useFavorites({
               date: new Date().toISOString(),
             }
           : item,
-      ),
-    );
+      );
+    });
+    if (missing) {
+      setEditingId(null);
+      notify('This favorite was removed. Save as new to keep your changes.', 'warning');
+      return;
+    }
+    if (duplicate) {
+      notify('This crosshair is already saved as ' + duplicate + '.', 'warning');
+      return;
+    }
     if (saved) notifySaved('Saved crosshair updated.');
     else
       notify('Update could not be saved on this device. Export a backup or free browser storage.', 'error');
@@ -223,6 +253,7 @@ export function useFavorites({
   }
 
   return {
+    favoriteCount: library.filter((item) => item.favorite).length,
     savedName,
     setSavedName,
     setEditingId,

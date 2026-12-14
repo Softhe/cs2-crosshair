@@ -18,6 +18,13 @@ test('Neon queries parameterize identities, use shared atomic replay records and
   };
   const store = await createNeonStore('unused-test-url', query);
   const hostile = "owner'; DELETE FROM sessions; --";
+  assert.equal(await store.savePreferences(hostile, {}, 100, 0), null);
+  assert.match(calls.at(-1)!.text, /ON CONFLICT\(owner\) DO NOTHING RETURNING updated/);
+  rows = [{ updated: '101' }];
+  assert.equal(await store.savePreferences(hostile, {}, 99, 100), 101);
+  assert.deepEqual(calls.at(-1)!.params, [hostile, '{}', 101, 100]);
+  assert.match(calls.at(-1)!.text, /WHERE owner=\$1 AND updated=\$4 RETURNING updated/);
+  rows = [];
   await store.addState(hostile, 123);
   assert.equal(calls.at(-1)!.params[0], hostile);
   assert.ok(!calls.at(-1)!.text.includes(hostile));

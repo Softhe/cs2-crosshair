@@ -317,7 +317,12 @@ export function createHandler(options: Options = {}) {
           return;
         }
         if (path === '/api/preferences' && req.method === 'GET') {
-          json(res, 200, { preferences: await db.preferences(s.owner) });
+          const token = req.headers['x-csrf-token'];
+          if (token !== undefined && token !== s.csrf) {
+            json(res, 403, { error: 'Session changed.' });
+            return;
+          }
+          json(res, 200, await db.preferences(s.owner));
           return;
         }
         // Safe-method GETs skip the Origin/CSRF-token check below: they are
@@ -404,9 +409,19 @@ export function createHandler(options: Options = {}) {
             );
             return;
           }
-          const preferences = validatePreferences((await body(req))?.preferences);
-          await db.savePreferences(s.owner, preferences, t);
-          json(res, 200, { preferences });
+          const input = await body(req);
+          const preferences = validatePreferences(input?.preferences);
+          const expected = input?.revision;
+          if (!Number.isSafeInteger(expected) || expected < 0 || expected >= Number.MAX_SAFE_INTEGER) {
+            json(res, 400, { error: 'Invalid preference revision.' });
+            return;
+          }
+          const revision = await db.savePreferences(s.owner, preferences, t, expected);
+          if (revision === null) {
+            json(res, 409, await db.preferences(s.owner));
+            return;
+          }
+          json(res, 200, { preferences, revision });
           return;
         }
         json(res, 404, { error: 'API route not found.' });

@@ -43,6 +43,10 @@ Downloaded configs include the share code, the commented alias shortcut, and a s
 
 ## Local storage and sharing
 
+Opening a shared link previews it without replacing your draft. Editing it clears the imported URL and saves your changes. Restore previous draft returns to your earlier settings. Ctrl+Z undoes a change and Ctrl+Y or Ctrl+Shift+Z redoes it. Use Command on Mac.
+
+Choose Set as reference to compare another design on the same map. The library and pro list also offer Compare with current. Hold to compare temporarily switches previews. Swap A/B makes the reference editable. Exports always use A.
+
 Drafts, preferences, aliases, feedback notes, up to 50 favorites, and up to 20 recent crosshairs stay in your browser. Use the library's JSON backup to save a copy elsewhere. Share links include settings in the URL, so anyone with the link can read them.
 
 The editor works without an account and has no analytics. Optional Steam sign-in syncs saved crosshairs; see below. Fonts and map backgrounds are served with the site, and Vercel receives normal page requests. Opening an issue draft takes you to GitHub, where you can review the text before submitting it.
@@ -99,7 +103,7 @@ npm run build
 npm start
 ```
 
-Open http://127.0.0.1:4181. This serves the frontend and Steam/library API from the same origin. Steam sign-in uses OpenID and does not require a Steam Web API key. Authentication happens on Steam; the app stores a private favorite library under the verified Steam identity. Only saved names and settings synchronize. Local drafts, recent imports, aliases, and appearance preferences do not.
+Open http://127.0.0.1:4181. This serves the frontend and Steam/library API from the same origin. Steam sign-in uses OpenID and does not require a Steam Web API key. Authentication happens on Steam; the app stores a private favorite library under the verified Steam identity. Saved names, crosshair settings and the in-game preview resolution and stretch preference synchronize. Drafts, recent imports and aliases stay on this device.
 
 The SQLite file is `data/library.sqlite`; preserve and back it up when deploying. Pending account changes are durably cached in browser storage and retried after connectivity returns. First login offers an explicit merge of the device's guest favorites; it never silently uploads them. Concurrent divergent edits retain both versions rather than silently overwriting one.
 

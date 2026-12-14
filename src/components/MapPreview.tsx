@@ -7,6 +7,7 @@ import {
   Minimize,
   RotateCcw,
   Undo2,
+  Redo2,
   Play,
   Pause,
   AlertTriangle,
@@ -31,6 +32,7 @@ export type MapPreviewProps = {
   gameView: GameView;
   setGameView: (value: GameView) => void;
   gameViewSync: PreferenceSyncStatus;
+  viewSaved: boolean;
   display: { width: number; height: number };
   dynamic: boolean;
   previewMode: PreviewMode;
@@ -44,6 +46,11 @@ export type MapPreviewProps = {
   goBack: () => void;
   reset: () => void;
   canUndo: boolean;
+  controls: React.ReactNode;
+  retry: () => void;
+  accept: () => void;
+  redo: () => void;
+  canRedo: boolean;
 };
 
 export function MapPreview({
@@ -57,6 +64,7 @@ export function MapPreview({
   gameView,
   setGameView,
   gameViewSync,
+  viewSaved,
   display,
   dynamic,
   previewMode,
@@ -70,6 +78,11 @@ export function MapPreview({
   goBack,
   reset,
   canUndo,
+  controls,
+  retry,
+  accept,
+  redo,
+  canRedo,
   previewExpanded,
   setPreviewExpanded,
   setDynamic,
@@ -194,6 +207,9 @@ export function MapPreview({
           </summary>
           <div className="preview-options-panel">
             <GameViewOptions
+              viewSaved={viewSaved}
+              retry={retry}
+              accept={accept}
               view={gameView}
               setView={setGameView}
               monitor={display}
@@ -283,6 +299,9 @@ export function MapPreview({
               <Undo2 size={14} />
               <span>Undo changes</span>
             </button>
+            <button aria-label="Redo changes" title="Redo changes" disabled={!canRedo} onClick={redo}>
+              <Redo2 size={14} />
+            </button>
             <button aria-label="Reset crosshair" onClick={reset}>
               <RotateCcw size={14} />
               <span>Reset crosshair</span>
@@ -290,6 +309,7 @@ export function MapPreview({
           </div>
         </div>
       </div>
+      {controls}
       {previewStatus.clipped ? (
         <div className="clipping-warning" role="status">
           <AlertTriangle size={16} />

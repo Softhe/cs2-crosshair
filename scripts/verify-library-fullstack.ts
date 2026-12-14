@@ -16,6 +16,17 @@ try{
   async function account(id:string){const context=await browser.newContext();const redirect=await context.request.get(origin+'/api/auth/steam',{maxRedirects:0});const target=new URL(redirect.headers().location!);const callback=new URL(target.searchParams.get('openid.return_to')!);const identity='https://steamcommunity.com/openid/id/'+id;for(const [key,value] of Object.entries({ns:'http://specs.openid.net/auth/2.0',mode:'id_res',op_endpoint:'https://steamcommunity.com/openid/login',claimed_id:identity,identity,return_to:callback.href,response_nonce:new Date().toISOString().slice(0,19)+'Z'+randomUUID(),assoc_handle:'fixture',signed:'op_endpoint,claimed_id,identity,return_to,response_nonce,assoc_handle',sig:'fixture'}))callback.searchParams.set('openid.'+key,value);const response=await context.request.get(callback.href,{maxRedirects:0});expect(response.status()).toBe(302);return context;}
   async function library(context:any){const session=await context.request.get(origin+'/api/session').then((r:any)=>r.json());return context.request.get(origin+'/api/library',{headers:{'X-CSRF-Token':session.csrfToken}}).then((r:any)=>r.json());}
   const a=await account('76561198000000001'),b=await account('76561198000000001'),other=await account('76561198000000002');
+  // Two sessions read the same initial revision. Only the first write may commit.
+  const snapshot=async(context:typeof a)=>(await context.request.get(origin+'/api/preferences')).json();
+  const putView=async(context:typeof a,revision:number,stretched:boolean)=>{
+    const session=await (await context.request.get(origin+'/api/session')).json();
+    return context.request.put(origin+'/api/preferences',{headers:{Origin:origin,'X-CSRF-Token':session.csrfToken},data:{revision,preferences:{gameView:{enabled:true,width:1280,height:960,stretched}}}});
+  };
+  const initial=await snapshot(a);
+  expect((await putView(a,initial.revision,true)).status()).toBe(200);
+  expect((await putView(b,initial.revision,false)).status()).toBe(409);
+  expect((await snapshot(b)).preferences.gameView.stretched).toBe(true);
+  expect((await snapshot(other)).preferences).toBeNull();
   const p=await a.newPage();await p.goto(origin,{waitUntil:'networkidle'});await p.waitForFunction(()=>!document.getElementById('root')!.inert);await openSave(p);await p.getByRole('textbox',{name:'Crosshair name',exact:true}).fill('Match cyan');await p.getByRole('button',{name:'Save to favorites',exact:true}).click();await p.getByRole('button',{name:'Library',exact:true}).click();await expect(p.getByLabel('Library sync status')).toHaveText('Synced');
   const q=await b.newPage();await q.goto(origin,{waitUntil:'networkidle'});await q.waitForFunction(()=>!document.getElementById('root')!.inert);await q.getByRole('button',{name:'Library',exact:true}).click();await expect(q.getByRole('button',{name:'Preview Match cyan',exact:true})).toBeVisible();
   await q.getByRole('button',{name:'Edit crosshair',exact:true}).click();const length=q.getByRole('spinbutton',{name:'Length',exact:true});await length.fill('12');await length.blur();await openSave(q);await q.getByRole('button',{name:'Update saved crosshair'}).click();await q.getByRole('button',{name:'Library',exact:true}).click();await expect(q.getByLabel('Library sync status')).toHaveText('Synced');await p.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect(p.getByLabel('Selected crosshair code')).toHaveValue(await q.getByLabel('Selected crosshair code').inputValue());

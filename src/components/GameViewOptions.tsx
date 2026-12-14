@@ -3,10 +3,14 @@ import { gameResolutionGroups, gameResolutions, gameViewStretch, type GameView }
 import type { PreferenceSyncStatus } from '../preference-sync';
 
 const syncLabels: Record<PreferenceSyncStatus, string> = {
+  storage: 'Browser storage unavailable. Changes may be lost when you close this tab.',
   local: 'Saved on this device. Sign in with Steam to sync it.',
   loading: 'Loading from Steam…',
   pending: 'Saving to Steam…',
   synced: 'Synced to your Steam account.',
+  offline: 'Offline · Waiting to sync',
+  limited: 'Sync will resume automatically.',
+  conflict: 'The account setting changed on another device.',
   error: 'Steam sync unavailable. Saved on this device.',
 };
 
@@ -50,11 +54,17 @@ export function GameViewOptions({
   setView,
   monitor,
   syncStatus,
+  viewSaved,
+  retry,
+  accept,
 }: {
+  retry: () => void;
+  accept: () => void;
   view: GameView;
   setView: (value: GameView) => void;
   monitor: { width: number; height: number };
   syncStatus: PreferenceSyncStatus;
+  viewSaved: boolean;
 }) {
   const monitorListed = gameResolutions.some(([w, h]) => w === monitor.width && h === monitor.height);
   const preset =
@@ -143,9 +153,19 @@ export function GameViewOptions({
             Monitor {monitor.width} × {monitor.height} (estimated). Each game pixel shows as {sx.toFixed(2)} ×{' '}
             {sy.toFixed(2)} screen pixels.
           </small>
-          <small className="game-view-note" role="status">
-            {syncLabels[syncStatus]}
-          </small>
+        </>
+      )}
+      {(view.enabled || !viewSaved || !['synced', 'local'].includes(syncStatus)) && (
+        <small className="game-view-note" role="status">
+          {!viewSaved && syncStatus !== 'synced' ? syncLabels.storage : syncLabels[syncStatus]}
+          {!viewSaved && syncStatus === 'conflict' && syncLabels.conflict}
+        </small>
+      )}
+      {['offline', 'error'].includes(syncStatus) && <button onClick={retry}>Retry sync</button>}
+      {syncStatus === 'conflict' && (
+        <>
+          <button onClick={retry}>Keep my setting</button>
+          <button onClick={accept}>Use account setting</button>
         </>
       )}
     </div>

@@ -30,6 +30,8 @@ export function SaveFavorite({ f }: { f: ReturnType<typeof useFavorites> }) {
             <Bookmark size={18} />
             <div>
               <h2>Keep this crosshair</h2>
+              <small>{f.favoriteCount} / 50 favorites</small>
+              {f.favoriteCount >= 50 && <a href="/?view=library">Manage favorites</a>}
               <p aria-live="polite">
                 {currentFavorite
                   ? 'Saved as ' + currentFavorite.name

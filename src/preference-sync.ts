@@ -1,118 +1,196 @@
 import { useEffect, useRef, useState } from 'react';
 import { gameView, validatePreferences, type GameView } from './preferences';
+import { read, write } from './storage';
 
-export type PreferenceSyncStatus = 'local' | 'loading' | 'synced' | 'pending' | 'error';
-const request = (path: string, options: RequestInit = {}) =>
-  fetch(path, { credentials: 'same-origin', ...options, signal: AbortSignal.timeout(12_000) });
+export type PreferenceSyncStatus =
+  'storage' | 'local' | 'loading' | 'synced' | 'pending' | 'error' | 'offline' | 'limited' | 'conflict';
+type Pending = { value: GameView; revision: number | null; after: number };
+type Controls = { edit: (v: GameView) => void; retry: () => void; accept: () => void };
+const same = (a: GameView | null, b: GameView) => JSON.stringify(a) === JSON.stringify(b);
 
-/**
- * Keeps the game-view preference on the signed-in Steam account. The account copy wins when the
- * page loads or regains focus; later local changes are written back after a short pause.
- */
+/** One writer per account. Edits replace the desired value, never the active request. */
 export function usePreferenceSync(
   owner: string | null,
   value: GameView,
-  apply: (value: GameView) => void,
-): PreferenceSyncStatus {
+  apply: (v: GameView) => void,
+  csrf: { current: string },
+  checkingSession: boolean,
+) {
   const [status, setStatus] = useState<PreferenceSyncStatus>('local');
-  const [loaded, setLoaded] = useState<string | null>(null);
-  /** The same as `loaded`, readable inside an in-flight load. */
-  const loadedRef = useRef<string | null>(null);
-  const remote = useRef<string | null>(null),
-    csrf = useRef(''),
-    writing = useRef(false);
-  /** A local change the account has not received yet, from the edit until its save succeeds. */
-  const unsaved = useRef(false);
-  const latest = useRef({ value, apply });
-  latest.current = { value, apply };
+  const controls = useRef<Controls | null>(null);
+  const earlyEdit = useRef<GameView | null>(null);
   useEffect(() => {
-    setLoaded(null);
-    loadedRef.current = null;
-    unsaved.current = false;
+    if (!checkingSession && !owner) earlyEdit.current = null;
+  }, [checkingSession, owner]);
+  const latest = useRef(value);
+  latest.current = value;
+  useEffect(() => {
     if (!owner) {
       setStatus('local');
       return;
     }
-    let disposed = false;
-    const load = async () => {
-      // A refresh while an edit waits to be saved would put the older account copy back over it.
-      if (writing.current || unsaved.current) return;
-      setStatus((current) => (current === 'synced' ? current : 'loading'));
-      // The local value when the request left: a different one on arrival means the user edited meanwhile.
-      const before = JSON.stringify(gameView(latest.current.value));
-      try {
-        const session = await (await request('/api/session')).json();
-        if (session?.user?.steamId !== owner) throw Error('Session changed.');
-        csrf.current = typeof session.csrfToken === 'string' ? session.csrfToken : '';
-        const response = await request('/api/preferences');
-        if (!response.ok) throw Error('Preferences unavailable.');
-        const stored = (await response.json())?.preferences;
-        if (disposed || unsaved.current) return;
-        const edited = JSON.stringify(gameView(latest.current.value)) !== before;
-        if (edited && loadedRef.current === owner) return; // That edit has already been saved or is being saved.
-        if (stored) {
-          const view = validatePreferences(stored).gameView;
-          remote.current = JSON.stringify(view);
-          // An edit made during the first load is kept; the save effect then sends it.
-          if (!edited && JSON.stringify(latest.current.value) !== remote.current) latest.current.apply(view);
-        } else remote.current = null;
-        loadedRef.current = owner;
-        setLoaded(owner);
-        setStatus(stored ? 'synced' : 'pending');
-      } catch {
-        if (!disposed) setStatus('error');
+    const key = 'pending-view-' + owner;
+    const saved = read<Pending | null>(key, null);
+    let persisted = saved;
+    let desired: GameView | null = earlyEdit.current ?? (saved?.value ? gameView(saved.value) : null);
+    earlyEdit.current = null;
+    let revision: number | null = saved?.revision ?? null;
+    let after = Math.min(Date.now() + 3600000, Number(saved?.after) || 0);
+    let remote: GameView | null = null,
+      loaded = false,
+      busy = false,
+      disposed = false,
+      conflict = false,
+      failures = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
+    function persist() {
+      if (!desired && (!persisted || JSON.stringify(read(key, null)) !== JSON.stringify(persisted))) return;
+      persisted = desired ? { value: desired, revision, after } : null;
+      write(key, persisted);
+    }
+    function schedule(delay: number) {
+      clearTimeout(timer);
+      if (disposed || busy || conflict) return;
+      const wait = after - Date.now();
+      if (wait > 0) setStatus('limited');
+      timer = setTimeout(() => void run(), Math.max(delay, wait));
+    }
+    function settle() {
+      if (desired && !same(remote, desired)) {
+        persist();
+        setStatus('pending');
+        schedule(800);
+        return;
       }
+      desired = null;
+      persist();
+      setStatus('synced');
+    }
+    async function run() {
+      if (disposed || busy || conflict) return;
+      if (after > Date.now()) {
+        schedule(0);
+        return;
+      }
+      clearTimeout(timer);
+      busy = true;
+      const sent = loaded ? desired : null;
+      if (sent) setStatus('pending');
+      else if (!loaded) setStatus('loading');
+      try {
+        const response = await fetch('/api/preferences', {
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+          method: sent ? 'PUT' : 'GET',
+          headers: { 'X-CSRF-Token': csrf.current, 'Content-Type': 'application/json' },
+          body: sent ? JSON.stringify({ preferences: { gameView: sent }, revision }) : undefined,
+        });
+        if (disposed) return;
+        if (response.status === 429) {
+          const seconds = Number(response.headers.get('Retry-After'));
+          after = Date.now() + 1000 * Math.min(3600, seconds > 0 ? seconds : 60);
+          if (sent && desired && same(remote, desired)) {
+            busy = false;
+            settle();
+            return;
+          }
+          persist();
+          busy = false;
+          schedule(0);
+          return;
+        }
+        if (!response.ok && response.status !== 409 && response.status < 500) {
+          busy = false;
+          setStatus('error');
+          return;
+        }
+        if (!response.ok && response.status !== 409) throw Error('Preference sync failed.');
+        const data = await response.json();
+        if (disposed) return;
+        const snapshot = data.preferences ? validatePreferences(data.preferences).gameView : null;
+        const version = data.revision ?? 0;
+        if (!('preferences' in data) || !Number.isSafeInteger(version) || version < 0 || (!snapshot && sent))
+          throw Error('Invalid preference snapshot.');
+        const changed = revision !== null && version !== revision;
+        revision = version;
+        remote = snapshot;
+        loaded = true;
+        busy = false;
+        failures = 0;
+        after = 0;
+        if (desired && remote && !same(remote, desired) && (response.status === 409 || (!sent && changed))) {
+          conflict = true;
+          setStatus('conflict');
+          return;
+        }
+        if (!desired) {
+          if (remote) apply(remote);
+          else desired = gameView(latest.current);
+        }
+        settle();
+      } catch {
+        if (disposed) return;
+        busy = false;
+        setStatus(navigator.onLine ? 'error' : 'offline');
+        if (++failures <= 5) schedule(Math.min(30000, 1000 * 2 ** failures));
+      }
+    }
+    function retry() {
+      if (busy) return;
+      failures = 0;
+      conflict = false;
+      if (desired) persist();
+      schedule(0);
+    }
+    function refresh() {
+      if (!document.hidden && !desired && !busy && !conflict) void run();
+    }
+    function online() {
+      if (!conflict) retry();
+    }
+    controls.current = {
+      edit(v) {
+        desired = gameView(v);
+        persist();
+        if (!conflict) {
+          setStatus('pending');
+          schedule(800);
+        }
+      },
+      retry,
+      accept() {
+        if (remote) {
+          apply(remote);
+          desired = null;
+          conflict = false;
+          settle();
+        }
+      },
     };
-    void load();
-    const refresh = () => {
-      if (document.visibilityState === 'visible') void load();
-    };
+    if (desired) {
+      persist();
+      apply(desired);
+    }
+    void run();
+    window.addEventListener('online', online);
     document.addEventListener('visibilitychange', refresh);
     return () => {
       disposed = true;
+      controller.abort();
+      controls.current = null;
+      clearTimeout(timer);
+      window.removeEventListener('online', online);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [owner]);
-  useEffect(() => {
-    if (!owner || loaded !== owner) return;
-    const serialized = JSON.stringify(gameView(value));
-    if (serialized === remote.current) {
-      unsaved.current = false;
-      setStatus('synced');
-      return;
-    }
-    unsaved.current = true;
-    setStatus('pending');
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    const save = async () => {
-      writing.current = true;
-      try {
-        const response = await request('/api/preferences', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf.current },
-          body: JSON.stringify({ preferences: { gameView: JSON.parse(serialized) } }),
-        });
-        if (response.status === 429) {
-          const seconds = Number(response.headers.get('Retry-After'));
-          retry = setTimeout(save, Math.min(3600, seconds > 0 ? seconds : 60) * 1000);
-          return;
-        }
-        if (!response.ok) throw Error('Preferences sync failed.');
-        remote.current = serialized;
-        if (JSON.stringify(gameView(latest.current.value)) === serialized) unsaved.current = false;
-        setStatus('synced');
-      } catch {
-        setStatus('error');
-      } finally {
-        writing.current = false;
-      }
-    };
-    // Typing a custom resolution produces several valid values in a row; send only the settled one.
-    const timer = setTimeout(save, 800);
-    return () => {
-      clearTimeout(timer);
-      clearTimeout(retry);
-    };
-  }, [owner, loaded, value]);
-  return status;
+  }, [owner, apply, csrf]);
+  return {
+    status,
+    edit(v: GameView) {
+      apply(v);
+      if (!owner && checkingSession) earlyEdit.current = gameView(v);
+      controls.current?.edit(v);
+    },
+    retry: () => controls.current?.retry(),
+    accept: () => controls.current?.accept(),
+  };
 }

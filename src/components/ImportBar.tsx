@@ -237,6 +237,7 @@ export function ImportBar(p: ImportBarProps) {
           </p>
         )}
         <ExportCard
+          code={p.code}
           s={p.s}
           alias={p.alias}
           aliasError={p.aliasError}

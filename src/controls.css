@@ -250,3 +250,26 @@
     animation: none;
   }
 }
+.compare-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  align-items: center;
+}
+.compare-row button,
+.draft-state button {
+  font-size: var(--text-xs);
+  min-height: 32px;
+  padding: 6px 10px;
+}
+.compare-row button[aria-pressed='true'],
+.format-note strong {
+  color: var(--warning);
+}
+.format-note strong {
+  font-weight: 500;
+}
+.compare-row button:active {
+  background: var(--panel);
+}

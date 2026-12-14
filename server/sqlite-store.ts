@@ -99,14 +99,21 @@ export function createSqliteStore(path: string): Store {
       }
     },
     async preferences(owner) {
-      const row = db.prepare('SELECT value FROM preferences WHERE owner=?').get(owner) as
-        { value: string } | undefined;
-      return row ? JSON.parse(row.value) : null;
+      const row = db.prepare('SELECT value,updated FROM preferences WHERE owner=?').get(owner);
+      return { preferences: row ? JSON.parse(String(row.value)) : null, revision: Number(row?.updated ?? 0) };
     },
-    async savePreferences(owner, value, updated) {
-      db.prepare(
-        'INSERT INTO preferences VALUES (?,?,?) ON CONFLICT(owner) DO UPDATE SET value=excluded.value,updated=excluded.updated',
-      ).run(owner, JSON.stringify(value), updated);
+    async savePreferences(owner, value, updated, revision) {
+      const next = Math.max(updated, revision + 1);
+      const statement =
+        revision === 0
+          ? 'INSERT INTO preferences(owner,value,updated) VALUES (?,?,?) ON CONFLICT(owner) DO NOTHING RETURNING updated'
+          : 'UPDATE preferences SET value=?,updated=? WHERE owner=? AND updated=? RETURNING updated';
+      const params =
+        revision === 0
+          ? [owner, JSON.stringify(value), next]
+          : [JSON.stringify(value), next, owner, revision];
+      const row = db.prepare(statement).get(...params);
+      return row ? Number(row.updated) : null;
     },
     close() {
       db.close();
