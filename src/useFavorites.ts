@@ -33,13 +33,13 @@ export function useFavorites({
   useEffect(() => {
     if (
       editingId &&
-      sync.status !== 'loading' &&
+      (sync.user ? sync.status === 'synced' : sync.status === 'local') &&
       !library.some((item) => item.id === editingId && item.favorite)
     ) {
       setEditingId(null);
       notify('This favorite was removed. Save as new to keep your changes.', 'warning');
     }
-  }, [editingId, library, sync.status]);
+  }, [editingId, library, sync.status, sync.user]);
   const savedAlias = aliasError ? '' : alias.trim();
 
   const awaitingSaveSync = useRef(false);
@@ -121,7 +121,12 @@ export function useFavorites({
   );
   const currentKey = useMemo(() => settingsKey(s), [s]);
   const currentFavorite = bySettings.get(currentKey);
+  const lastMatch = useRef<Saved | undefined>(undefined);
   useEffect(() => {
+    const previous = lastMatch.current;
+    lastMatch.current = currentFavorite;
+    // Losing the editing target alone must not replace a custom name with another match.
+    if (previous?.id === currentFavorite?.id && previous?.name === currentFavorite?.name) return;
     if (currentFavorite && (!editingId || editingId === currentFavorite.id))
       setSavedName(currentFavorite.name);
   }, [currentFavorite?.id, currentFavorite?.name, editingId]);

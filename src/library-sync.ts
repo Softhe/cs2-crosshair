@@ -393,6 +393,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         const id = session.user?.steamId;
         if (id) {
           queueKey(id);
+          setStatus('loading');
           active.current = id;
           queue.current = null;
           setAccountLibrary([]);
@@ -528,7 +529,11 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       persistQueue(id, updated);
       queue.current = updated;
       publish(updated);
-      if (JSON.stringify(entries) === JSON.stringify(q.entries)) return true;
+      if (
+        JSON.stringify(entries) === JSON.stringify(q.entries) &&
+        JSON.stringify(entries) === JSON.stringify(q.base.entries)
+      )
+        return true;
       setError(null);
       setStatus('pending');
       void synchronize(id, generation.current);

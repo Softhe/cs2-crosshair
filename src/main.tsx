@@ -65,10 +65,14 @@ function App() {
     setView('editor');
     window.scrollTo(0, 0);
   }
-  function clearLink() {
+  function navigationUrl() {
     const url = new URL(location.href);
     if (/^\/cs/i.test(url.pathname)) url.pathname = '/';
     for (const key of ['code', 'crosshair', 'settings']) url.searchParams.delete(key);
+    return url;
+  }
+  function clearLink() {
+    const url = navigationUrl();
     if (url.href !== location.href) history.replaceState(history.state, '', url);
   }
   const edited = useRef(false);
@@ -137,7 +141,8 @@ function App() {
   function setView(next: View) {
     if (next === view) return;
     setViewState(next);
-    const url = new URL(location.href);
+    // A forward navigation can be reloaded before popstate runs. Never copy a one-time import into it.
+    const url = navigationUrl();
     if (next !== 'editor') url.searchParams.set('view', next);
     else url.searchParams.delete('view');
     history.pushState(null, '', url.pathname + url.search + url.hash);
@@ -551,7 +556,7 @@ function App() {
             gameView={preview.gameViewPreference}
             setGameView={preferenceSync.edit}
             gameViewSync={preferenceSync.status}
-            viewSaved={preview.viewSaved}
+            viewSaved={preview.viewSaved && preferenceSync.pendingSaved}
             display={preview.display}
             dynamic={preview.dynamic}
             previewMode={preview.previewMode}
@@ -580,7 +585,7 @@ function App() {
             draftSaved={draftSaved}
             exportCfg={exportCfg}
           />
-          <SaveFavorite f={favorites} />
+          <SaveFavorite f={favorites} manage={() => setView('library')} />
         </main>
       )}
       {view === 'library' && (

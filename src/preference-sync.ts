@@ -4,7 +4,7 @@ import { read, write } from './storage';
 
 export type PreferenceSyncStatus =
   'storage' | 'local' | 'loading' | 'synced' | 'pending' | 'error' | 'offline' | 'limited' | 'conflict';
-type Pending = { value: GameView; revision: number | null; after: number };
+type Pending = { value: GameView; revision: number | null; after: number; conflict?: boolean };
 type Controls = { edit: (v: GameView) => void; retry: () => void; accept: () => void };
 const same = (a: GameView | null, b: GameView) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -17,6 +17,7 @@ export function usePreferenceSync(
   checkingSession: boolean,
 ) {
   const [status, setStatus] = useState<PreferenceSyncStatus>('local');
+  const [pendingSaved, setPendingSaved] = useState(true);
   const controls = useRef<Controls | null>(null);
   const earlyEdit = useRef<GameView | null>(null);
   useEffect(() => {
@@ -25,6 +26,7 @@ export function usePreferenceSync(
   const latest = useRef(value);
   latest.current = value;
   useEffect(() => {
+    setPendingSaved(true);
     if (!owner) {
       setStatus('local');
       return;
@@ -32,6 +34,7 @@ export function usePreferenceSync(
     const key = 'pending-view-' + owner;
     const saved = read<Pending | null>(key, null);
     let persisted = saved;
+    let needsChoice = saved?.conflict === true;
     let desired: GameView | null = earlyEdit.current ?? (saved?.value ? gameView(saved.value) : null);
     earlyEdit.current = null;
     let revision: number | null = saved?.revision ?? null;
@@ -45,9 +48,15 @@ export function usePreferenceSync(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
     function persist() {
-      if (!desired && (!persisted || JSON.stringify(read(key, null)) !== JSON.stringify(persisted))) return;
-      persisted = desired ? { value: desired, revision, after } : null;
-      write(key, persisted);
+      // The hook already holds the in-memory edit. Only durable writes establish ownership for cleanup.
+      if (!desired && (!persisted || JSON.stringify(read(key, null)) !== JSON.stringify(persisted))) {
+        setPendingSaved(true);
+        return;
+      }
+      const next = desired ? { value: desired, revision, after, conflict: needsChoice } : null;
+      const ok = write(key, next, false);
+      if (ok) persisted = next;
+      setPendingSaved(ok);
     }
     function schedule(delay: number) {
       clearTimeout(timer);
@@ -118,11 +127,19 @@ export function usePreferenceSync(
         busy = false;
         failures = 0;
         after = 0;
-        if (desired && remote && !same(remote, desired) && (response.status === 409 || (!sent && changed))) {
+        if (
+          desired &&
+          remote &&
+          !same(remote, desired) &&
+          (needsChoice || response.status === 409 || (!sent && changed))
+        ) {
           conflict = true;
+          needsChoice = true;
+          persist();
           setStatus('conflict');
           return;
         }
+        needsChoice = false;
         if (!desired) {
           if (remote) apply(remote);
           else desired = gameView(latest.current);
@@ -138,6 +155,7 @@ export function usePreferenceSync(
     function retry() {
       if (busy) return;
       failures = 0;
+      if (conflict) needsChoice = false;
       conflict = false;
       if (desired) persist();
       schedule(0);
@@ -163,6 +181,7 @@ export function usePreferenceSync(
           apply(remote);
           desired = null;
           conflict = false;
+          needsChoice = false;
           settle();
         }
       },
@@ -185,6 +204,7 @@ export function usePreferenceSync(
   }, [owner, apply, csrf]);
   return {
     status,
+    pendingSaved,
     edit(v: GameView) {
       apply(v);
       if (!owner && checkingSession) earlyEdit.current = gameView(v);
