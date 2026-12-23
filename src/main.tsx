@@ -86,10 +86,7 @@ function App() {
   }
   const edited = useRef(false);
   function beginEdit() {
-    if (!edited.current) {
-      clearLink();
-      drafts.keep();
-    }
+    if (!edited.current) clearLink();
     edited.current = true;
     setHolding(false);
     setShowReference(false);
@@ -247,7 +244,9 @@ function App() {
     function flush() {
       if (!pending) return;
       pending = false;
-      setDraftSaved(write('draft', s));
+      if (drafts.keep()) setDraftSaved(write('draft', s));
+      else if (!drafts.uncopied)
+        notify('Your changes are not being saved, to protect your previous draft. See the preview.', 'error');
     }
     if (!(document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'range')) {
       flush();
@@ -268,7 +267,8 @@ function App() {
       window.removeEventListener('keyup', flush);
       document.removeEventListener('visibilitychange', hide);
     };
-  }, [s]);
+    // Discarding a draft that could not be copied resumes saving without another edit.
+  }, [s, drafts.covering]);
   useEffect(() => {
     write('alias', alias);
   }, [alias]);
@@ -511,6 +511,15 @@ function App() {
                 )}
                 {previous && drafts.lasting && (
                   <button onClick={() => drafts.drop(previous)}>Discard previous draft</button>
+                )}
+                {previous && drafts.uncopied && (
+                  <p className="draft-state error-text" role="alert">
+                    Browser storage has no room to copy your previous draft. It is still saved, but your new
+                    changes are not. Download it, then discard it to save your changes.{' '}
+                    <button onClick={() => download(downloadConfig(previous, ''), 'previous-crosshair.cfg')}>
+                      Download previous draft
+                    </button>
+                  </p>
                 )}
                 {!reference ? (
                   <button

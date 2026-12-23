@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { defaults } from '../src/model';
 import { encode } from '../src/codec';
 
@@ -259,6 +260,51 @@ test('the draft under an edited shared link survives a reload until restored or 
   await page.reload();
   await expect(lengthField(page)).toHaveValue('23');
   await expect(restore).toHaveCount(0);
+});
+
+test('a draft that cannot be copied is not overwritten until it is discarded', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'delli.v3.previous-drafts' && !sessionStorage.getItem('room')) throw Error('Quota');
+      original.call(this, key, value);
+    };
+  });
+  await seed(page, { draft: withLength(27) });
+  const link = '/?code=' + encode(withLength(17));
+  const warning = page.getByRole('alert').filter({ hasText: 'no room to copy your previous draft' });
+  const downloadButton = page.getByRole('button', { name: 'Download previous draft' });
+  await page.goto(link);
+  await setLength(page, 23);
+  await expect(warning).toBeVisible();
+  expect(await draftLength(page)).toBe(27);
+  await page.reload();
+  await expect(lengthField(page)).toHaveValue('27');
+
+  // Discarding is the consent to save over it, and needs no further edit.
+  await page.goto(link);
+  await setLength(page, 23);
+  const saved = page.waitForEvent('download');
+  await downloadButton.click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toBe('previous-crosshair.cfg');
+  expect(await readFile(await file.path(), 'utf8')).toMatch(/cl_crosshair_length "?27/);
+  expect(await draftLength(page)).toBe(27);
+  await page.getByRole('button', { name: 'Discard previous draft' }).click();
+  await expect(warning).toHaveCount(0);
+  await expect.poll(() => draftLength(page)).toBe(23);
+
+  // Once there is room again, the next edit copies the draft and saving resumes.
+  await page.goto(link);
+  await setLength(page, 24);
+  await expect(warning).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem('room', '1'));
+  await setLength(page, 25);
+  await expect(warning).toHaveCount(0);
+  await page.reload();
+  await expect(lengthField(page)).toHaveValue('25');
+  await page.getByRole('button', { name: 'Restore previous draft' }).click();
+  await expect(lengthField(page)).toHaveValue('23');
 });
 
 test('repaired entries can be renamed and removed, and stay so after a reload', async ({ page }) => {
