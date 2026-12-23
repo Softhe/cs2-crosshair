@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { UpdateLibrary } from './library-sync';
+import type { DamagedQueue, UpdateLibrary } from './library-sync';
+import { RecoveryPanels } from './components/RecoveryPanels';
 import { Bookmark, Copy, Download, Link, Pencil, Search, Star, Trash2, Upload } from 'lucide-react';
 import { Preview } from './Preview';
 import { SteamMark } from './SteamAccount';
@@ -26,6 +27,9 @@ type Props = {
   available: boolean;
   hasGuestFavorites: boolean;
   onMerge: () => void;
+  damaged: DamagedQueue | null;
+  onRecoverQueue: (recover: boolean) => boolean;
+  onReplaceGuest: () => boolean;
   onRetry: () => void;
   onSignOut: () => void;
   signIn: string;
@@ -89,23 +93,25 @@ export function LibraryView(p: Props) {
           : filter === 'favorites'
             ? item.favorite
             : !item.favorite)) &&
-      item.name.toLowerCase().includes(search.toLowerCase()),
+      item.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
   const stored = p.library.find((item) => item.id === selectedId) ?? null;
   const selected = visible.find((item) => item.id === selectedId) ?? stored ?? visible[0];
-  const syncLabel = p.syncing
-    ? 'Syncing your library…'
-    : p.error.startsWith('Changes could not be saved')
-      ? 'Changes could not be saved'
-      : p.status === 'error' && !p.user
-        ? 'Local save failed'
-        : p.user
-          ? p.status === 'synced'
-            ? 'Synced'
-            : p.status === 'loading'
-              ? 'Loading your Steam library…'
-              : 'Saved on this device · waiting to sync'
-          : 'Saved on this device';
+  const syncLabel = p.damaged
+    ? 'Sync paused'
+    : p.syncing
+      ? 'Syncing your library…'
+      : p.error.startsWith('Changes could not be saved')
+        ? 'Changes could not be saved'
+        : p.status === 'error' && !p.user
+          ? 'Local save failed'
+          : p.user
+            ? p.status === 'synced'
+              ? 'Synced'
+              : p.status === 'loading'
+                ? 'Loading your Steam library…'
+                : 'Saved on this device · waiting to sync'
+            : 'Saved on this device';
   function finishRename(item: Saved) {
     const name = rename.trim();
     if (!name) {
@@ -203,6 +209,13 @@ export function LibraryView(p: Props) {
           )}
         </div>
       </section>
+      <RecoveryPanels
+        user={p.user}
+        damaged={p.damaged}
+        onRecoverQueue={p.onRecoverQueue}
+        onReplaceGuest={p.onReplaceGuest}
+        notify={p.notify}
+      />
       {p.user && p.hasGuestFavorites && (
         <section className="guest-merge">
           <p>

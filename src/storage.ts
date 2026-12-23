@@ -28,6 +28,36 @@ function remember(key: string, serialized: string): void {
   }
 }
 
+/** The stored text itself, so data that no longer parses can still be kept. Null when nothing is stored. */
+export function readRaw(key: string): string | null {
+  const full = 'delli.v3.' + key;
+  const pending = memory.get(full);
+  if (pending !== undefined) return pending;
+  try {
+    return local()?.getItem(full) ?? null;
+  } catch {
+    return null;
+  }
+}
+/** Store text as it is. True only when it reads back unchanged. */
+export function writeRaw(key: string, raw: string): boolean {
+  const full = 'delli.v3.' + key;
+  try {
+    const store = local();
+    store?.setItem(full, raw);
+    return store?.getItem(full) === raw;
+  } catch {
+    return false;
+  }
+}
+export function removeRaw(key: string): void {
+  try {
+    local()?.removeItem('delli.v3.' + key);
+  } catch {
+    /* Blocked storage holds nothing to remove. */
+  }
+}
+
 export function read<T>(key: string, fallback: T): T {
   const full = 'delli.v3.' + key;
   const pending = memory.get(full);

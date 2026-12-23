@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { read, write, validateLibrary, settingsKey, type Saved } from './storage';
+import { read, readRaw, write, settingsKey, type Saved } from './storage';
+import {
+  GUEST_KEY,
+  guestBlocked,
+  idsRepaired,
+  loadLibrary,
+  parseStored,
+  replaceBlockedGuest,
+  salvageLibrary,
+  separateIds,
+  setAside,
+} from './library-recovery';
 import { newId } from './ids';
 import { migrateSettings, type Settings } from './model';
 export type CloudEntry = { id: string; name: string; settings: Settings };
@@ -7,8 +18,17 @@ export type Snapshot = { revision: number; entries: CloudEntry[] };
 export type Queue = { base: Snapshot; entries: CloudEntry[]; history: Saved[] };
 export type UpdateLibrary = (update: SetStateAction<Saved[]>) => boolean;
 export class LibraryStorageError extends Error {
-  constructor() {
-    super('Changes could not be saved on this device. Free browser storage or export a backup.');
+  constructor(
+    message = 'Changes could not be saved on this device. Free browser storage or export a backup.',
+  ) {
+    super(message);
+  }
+}
+/** Unsynced changes that cannot be read. `readable` counts the ones that can; `kept` means a copy is stored. */
+export type DamagedQueue = { steamId: string; raw: string; readable: number; kept: boolean };
+export class UnreadableQueueError extends Error {
+  constructor(readonly damaged: DamagedQueue) {
+    super('Some changes waiting to sync cannot be read. Open Library to choose how to continue.');
   }
 }
 /** The server's sync budget is spent; local changes stay queued and retry once the window reopens. */
@@ -25,22 +45,24 @@ export function retryAfterSeconds(response: Response): number {
   return Number.isFinite(value) && value > 0 ? value : 60;
 }
 export function syncErrorMessage(error: unknown): string {
-  return error instanceof LibraryStorageError || error instanceof SyncRateLimitError
+  return error instanceof LibraryStorageError ||
+    error instanceof SyncRateLimitError ||
+    error instanceof UnreadableQueueError
     ? error.message
     : error instanceof Error && /limit|Invalid cloud/.test(error.message)
       ? error.message
       : 'Library sync is unavailable. Your saved local changes are retained.';
 }
 export function persistGuest(entries: Saved[]): void {
-  if (!write('library', entries, false)) throw new LibraryStorageError();
+  if (guestBlocked() !== null)
+    throw new LibraryStorageError(
+      'Changes could not be saved, because some stored crosshairs cannot be read and have no copy. Open Library to download them first.',
+    );
+  if (!write(GUEST_KEY, entries, false)) throw new LibraryStorageError();
 }
 /** The guest library as stored now, which another tab may have changed since this one last rendered. */
 export function storedGuest(fallback: Saved[]): Saved[] {
-  try {
-    return validateLibrary(read('library', fallback));
-  } catch {
-    return fallback;
-  }
+  return readRaw(GUEST_KEY) === null ? fallback : loadLibrary();
 }
 export function hasUnmergedGuestFavorites(guest: Saved[], account: Saved[]): boolean {
   const keys = new Set(account.filter((e) => e.favorite).map((e) => settingsKey(e.settings)));
@@ -101,7 +123,14 @@ export function mergeGuestFavorites(remote: CloudEntry[], guest: CloudEntry[]): 
   if (result.length > 50) throw Error('Merge exceeds the 50 favorite limit. Remove some favorites first.');
   return result;
 }
+/** Same entries in the same order. */
+const unchanged = (a: CloudEntry[], b: CloudEntry[]) =>
+  a.length === b.length && a.every((entry, i) => entry.id === b[i]!.id && equal(entry, b[i]));
 export function mergeConflict(base: CloudEntry[], local: CloudEntry[], remote: CloudEntry[]): CloudEntry[] {
+  // With changes on one side only, take that side as it is, order included. Rebuilding the list in base order
+  // would differ from what the server holds, so two devices would keep overwriting each other's order.
+  if (unchanged(local, base) || unchanged(local, remote)) return remote;
+  if (unchanged(remote, base)) return local;
   const b = new Map(base.map((e) => [e.id, e])),
     l = new Map(local.map((e) => [e.id, e])),
     r = new Map(remote.map((e) => [e.id, e]));
@@ -140,13 +169,58 @@ export function persistQueue(steamId: string, queue: Queue) {
   if (JSON.stringify(read(queueKey(steamId), null)) === JSON.stringify(queue)) return;
   if (!write(queueKey(steamId), queue, false)) throw new LibraryStorageError();
 }
-function restoreQueue(id: string): Queue | null {
-  const q = read<Queue | null>(queueKey(id), null);
-  if (!q) return null;
+/** The last queue text read, so rereading the same text gives the same entries and IDs. */
+let known: { key: string; raw: string; queue: Queue } | null = null;
+/** The stored queue, or null without one. Throws UnreadableQueueError rather than let a sync overwrite it. */
+export function restoreQueue(id: string): Queue | null {
+  const key = queueKey(id),
+    raw = readRaw(key);
+  if (raw === null) return null;
+  if (known?.key === key && known.raw === raw) return known.queue;
+  const q = parseStored(raw) as Queue | null | undefined;
+  if (q === null) return null;
+  let queue: Queue, repaired: boolean;
+  try {
+    // A favorite left out here would sync as a deletion, so favorites are read all or not at all.
+    const history = salvageLibrary(q!.history);
+    queue = {
+      base: validateSnapshot(q!.base),
+      entries: validateSnapshot({ revision: 0, entries: q!.entries }).entries,
+      history: history.entries.filter((e) => !e.favorite),
+    };
+    if (history.lost && !setAside(key, raw)) throw Error('No copy.');
+    repaired = history.lost || idsRepaired(q!.history, history.entries);
+  } catch {
+    throw new UnreadableQueueError({
+      steamId: id,
+      raw,
+      readable: salvageQueue(raw).entries.length,
+      kept: setAside(key, raw),
+    });
+  }
+  known = { key, raw, queue };
+  if (repaired && write(key, queue, false)) known.raw = JSON.stringify(queue);
+  return queue;
+}
+/**
+ * What can be read of a damaged queue: its history and the favorites added or changed since the last sync.
+ * With no base, merging can only add to the account library; it never deletes from it.
+ */
+export function salvageQueue(raw: string): Queue {
+  const q = parseStored(raw) as { base?: { entries?: unknown }; entries?: unknown; history?: unknown } | null;
+  const favorites = (value: unknown) =>
+    (Array.isArray(value) ? value : []).flatMap((entry) => {
+      try {
+        return validateSnapshot({ revision: 0, entries: [entry] }).entries;
+      } catch {
+        return [];
+      }
+    });
+  const before = new Map(favorites(q?.base?.entries).map((e) => [e.id, e]));
   return {
-    base: validateSnapshot(q.base),
-    entries: validateSnapshot({ revision: 0, entries: q.entries }).entries,
-    history: validateLibrary(q.history).filter((e) => !e.favorite),
+    base: { revision: 0, entries: [] },
+    entries: separateIds(favorites(q?.entries).filter((e) => !equal(before.get(e.id), e))).slice(0, 50),
+    history: salvageLibrary(q?.history ?? []).entries.filter((e) => !e.favorite),
   };
 }
 function saved(entries: CloudEntry[]): Saved[] {
@@ -206,7 +280,9 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
   useEffect(() => {
     guestRef.current = guestLibrary;
   }, [guestLibrary]);
+  const [damagedQueue, setDamagedQueue] = useState<DamagedQueue | null>(null);
   const fail = (cause: unknown) => {
+    if (cause instanceof UnreadableQueueError) setDamagedQueue(cause.damaged);
     setError(syncErrorMessage(cause));
     setStatus('error');
   };
@@ -398,6 +474,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
           queue.current = null;
           setAccountLibrary([]);
           setUser({ steamId: id });
+          setDamagedQueue(null);
           try {
             queue.current = restoreQueue(id) ?? {
               base: { revision: 0, entries: [] },
@@ -457,6 +534,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
             JSON.stringify(incoming.entries) === JSON.stringify(queue.current?.entries) &&
             incoming.base.revision === queue.current?.base.revision;
           queue.current = incoming;
+          setDamagedQueue(null);
           if (queue.current) publish(queue.current);
           if (historyOnly) return;
           generation.current++;
@@ -501,11 +579,11 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         return false;
       }
     }
-    if (!queue.current) {
-      fail(Error('Library unavailable.'));
-      return false;
-    }
     try {
+      if (!queue.current) {
+        restoreQueue(id);
+        throw Error('Library unavailable.');
+      }
       let q = queue.current;
       const disk = restoreQueue(id);
       if (disk) {
@@ -550,7 +628,8 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         credentials: 'same-origin',
         headers: { 'X-CSRF-Token': csrf.current },
       });
-      if (!response.ok) {
+      // 401: the session had already ended, so this device is signed out. Other devices were not reached.
+      if (!response.ok && (everywhere || response.status !== 401)) {
         fail(Error('Sign out failed.'));
         return false;
       }
@@ -567,6 +646,45 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       fail(cause);
       return false;
     }
+  }
+  /** Resolve a damaged queue: keep the account library, plus the readable changes when `recover`. */
+  function recoverQueue(recover: boolean): boolean {
+    const id = active.current;
+    if (!id || damagedQueue?.steamId !== id) return false;
+    try {
+      // Another tab may have resolved it, or the text may have changed since the choice was offered.
+      let next: Queue | null;
+      try {
+        next = restoreQueue(id);
+      } catch (cause) {
+        if (!(cause instanceof UnreadableQueueError) || cause.damaged.raw !== damagedQueue.raw) throw cause;
+        const readable = salvageQueue(cause.damaged.raw);
+        next = recover ? readable : { ...readable, entries: [] };
+        persistQueue(id, next);
+      }
+      queue.current = next ?? { base: { revision: 0, entries: [] }, entries: [], history: [] };
+      publish(queue.current);
+      setDamagedQueue(null);
+      setError(null);
+      setStatus('pending');
+      void synchronize(id, generation.current);
+      return true;
+    } catch (cause) {
+      fail(cause);
+      return false;
+    }
+  }
+  /** Replace a guest library that has no copy with its readable part, after the user downloaded the original. */
+  function replaceGuest(): boolean {
+    if (!replaceBlockedGuest()) return false;
+    const entries = loadLibrary();
+    guestRef.current = entries;
+    setGuestLibrary(entries);
+    if (!active.current) {
+      setError(null);
+      setStatus('local');
+    }
+    return true;
   }
   function mergeGuest() {
     if (!active.current || !queue.current) return false;
@@ -593,6 +711,9 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
     library: user ? accountLibrary : guestLibrary,
     setLibrary,
     mergeGuest,
+    damagedQueue: user && damagedQueue?.steamId === user.steamId ? damagedQueue : null,
+    recoverQueue,
+    replaceGuest,
     hasGuestFavorites: !!user && hasUnmergedGuestFavorites(guestLibrary, accountLibrary),
     signIn: '/api/auth/steam',
     signOut,

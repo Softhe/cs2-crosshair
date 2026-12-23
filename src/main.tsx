@@ -5,8 +5,9 @@ import { studioStart, commands, safeAlias, type Settings } from './model';
 import { encode } from './codec';
 import { downloadConfig } from './config-export';
 import { copyText } from './clipboard';
-import { read, settingsKey, write, validateLibrary, type Saved } from './storage';
+import { read, settingsKey, write, type Saved } from './storage';
 import { useLibrarySync } from './library-sync';
+import { guestBlocked, GUEST_KEY, loadLibrary, originals } from './library-recovery';
 import { usePreferenceSync } from './preference-sync';
 import {
   backupFile,
@@ -17,8 +18,10 @@ import {
   type BackupMerge,
 } from './library-backup';
 import { LibraryView } from './LibraryView';
-import { download, initial, message, savedDraft } from './startup';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { download, initial, message } from './startup';
 import { useUndo } from './useUndo';
+import { usePreviousDraft } from './usePreviousDraft';
 import { useToast } from './useToast';
 import { usePreviewState } from './usePreviewState';
 import { useFavorites } from './useFavorites';
@@ -43,7 +46,12 @@ import '@fontsource/inter/latin-600.css';
 import '@fontsource/jetbrains-mono/latin-400.css';
 
 // The pro list carries ~1000 players' data; load it only when the tab opens.
-const ProsView = lazy(() => import('./ProsView'));
+class DownloadError extends Error {}
+const ProsView = lazy(() =>
+  import('./ProsView').catch((cause: unknown) => {
+    throw new DownloadError('View could not be downloaded.', { cause });
+  }),
+);
 
 const viewFromUrl = (): View => {
   const view = new URLSearchParams(location.search).get('view');
@@ -54,7 +62,8 @@ function App() {
   const [start] = useState(initial);
   const [s, setSettings] = useState(start.settings);
   const undoHistory = useUndo(s);
-  const [previous, setPrevious] = useState<Settings | null>(() => (start.linked ? savedDraft() : null));
+  const drafts = usePreviousDraft(start.settings, !!start.linked);
+  const previous = drafts.previous;
   const [reference, setReference] = useState<Settings | null>(null);
   const [holding, setHolding] = useState(false);
   const [showReference, setShowReference] = useState(false);
@@ -120,15 +129,17 @@ function App() {
     };
   }, [modal]);
 
-  const [guestLibrary, setGuestLibrary] = useState<Saved[]>(() => {
-    try {
-      return validateLibrary(read('library', []));
-    } catch {
-      return [];
-    }
-  });
+  const [guestLibrary, setGuestLibrary] = useState<Saved[]>(loadLibrary);
   const sync = useLibrarySync(guestLibrary, setGuestLibrary);
   const { library, setLibrary } = sync;
+  useEffect(() => {
+    // Once per problem: a stored copy is announced when it is made, a missing one until it is resolved.
+    const blocked = guestBlocked() !== null,
+      copies = originals(GUEST_KEY).length;
+    if (blocked || copies > read<number>('library-copies-seen', 0))
+      notify('Some saved crosshairs could not be read. Open Library to see your options.', 'error');
+    write('library-copies-seen', copies);
+  }, []);
   const preferenceSync = usePreferenceSync(
     sync.user?.steamId ?? null,
     preview.gameViewPreference,
@@ -164,7 +175,7 @@ function App() {
   }
   function load(settings: Settings) {
     beginEdit();
-    setPrevious(s);
+    drafts.replacing(s);
     undoHistory.push(s);
     setSettings({ ...settings });
   }
@@ -174,8 +185,10 @@ function App() {
   }
   function goBack() {
     beginEdit();
-    setPrevious(null);
-    undoHistory.goBack(setSettings);
+    undoHistory.goBack((value) => {
+      setSettings(value);
+      if (previous && settingsKey(value) === settingsKey(previous)) drafts.drop(previous);
+    });
   }
 
   const favorites = useFavorites({
@@ -186,7 +199,10 @@ function App() {
     sync,
     notify,
     load,
-    openEditor: () => setView('editor'),
+    openEditor: () => {
+      setView('editor');
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    },
   });
   const sheet = useTransferSheet();
   // The sheet belongs to the editor. Leaving it (a header tab or browser Back) closes the sheet,
@@ -228,7 +244,9 @@ function App() {
     function flush() {
       if (!pending) return;
       pending = false;
-      setDraftSaved(write('draft', s));
+      if (drafts.keep()) setDraftSaved(write('draft', s));
+      else if (!drafts.uncopied)
+        notify('Your changes are not being saved, to protect your previous draft. See the preview.', 'error');
     }
     if (!(document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'range')) {
       flush();
@@ -249,7 +267,8 @@ function App() {
       window.removeEventListener('keyup', flush);
       document.removeEventListener('visibilitychange', hide);
     };
-  }, [s]);
+    // Discarding a draft that could not be copied resumes saving without another edit.
+  }, [s, drafts.covering]);
   useEffect(() => {
     write('alias', alias);
   }, [alias]);
@@ -483,12 +502,24 @@ function App() {
                   <button
                     onClick={() => {
                       load(previous);
-                      setPrevious(null);
+                      drafts.drop(previous);
                       favorites.setEditingId(null);
                     }}
                   >
                     Restore previous draft
                   </button>
+                )}
+                {previous && drafts.lasting && (
+                  <button onClick={() => drafts.drop(previous)}>Discard previous draft</button>
+                )}
+                {previous && drafts.uncopied && (
+                  <p className="draft-state error-text" role="alert">
+                    Browser storage has no room to copy your previous draft. It is still saved, but your new
+                    changes are not. Download it, then discard it to save your changes.{' '}
+                    <button onClick={() => download(downloadConfig(previous, ''), 'previous-crosshair.cfg')}>
+                      Download previous draft
+                    </button>
+                  </p>
                 )}
                 {!reference ? (
                   <button
@@ -577,11 +608,12 @@ function App() {
           <SettingsList
             s={s}
             set={change}
-            load={(settings) => {
+            load={(settings, group) => {
               beginEdit();
-              undoHistory.push(s);
+              undoHistory.push(s, group, group !== undefined);
               setSettings(settings);
             }}
+            endGroup={undoHistory.endGroup}
             draftSaved={draftSaved}
             exportCfg={exportCfg}
           />
@@ -607,6 +639,9 @@ function App() {
           available={sync.available}
           hasGuestFavorites={sync.hasGuestFavorites}
           onMerge={sync.mergeGuest}
+          damaged={sync.damagedQueue}
+          onRecoverQueue={sync.recoverQueue}
+          onReplaceGuest={sync.replaceGuest}
           onRetry={() => {
             void sync.retry().then((ok) => {
               if (ok) notify('Library is up to date.', 'success');
@@ -617,23 +652,39 @@ function App() {
         />
       )}
       {view === 'pros' && (
-        <Suspense
-          fallback={
-            <main className="collection-page" aria-busy="true">
-              <p className="section-note">Loading pro crosshairs…</p>
+        // The chunk can be missing offline, or in a tab left open across a deployment.
+        <ErrorBoundary
+          fallback={(error) => (
+            <main className="collection-page">
+              <p role="alert">
+                {error instanceof DownloadError
+                  ? 'Pro crosshairs could not be loaded. Check your connection, then reload the page.'
+                  : 'Pro crosshairs could not be shown because of an error in the page. Reload to try again.'}
+              </p>
+              <button className="quiet-button" onClick={() => location.reload()}>
+                Reload page
+              </button>
             </main>
-          }
+          )}
         >
-          <ProsView
-            onCompare={compare}
-            onCopy={(text, label) => void copy(text, label)}
-            onCopyLink={(settings) => void copy(shareLinkFor(settings), 'Share link')}
-            onDownload={exportNamed}
-            onEdit={editNamed}
-            onSave={favorites.saveNamed}
-            savedKeys={savedKeys}
-          />
-        </Suspense>
+          <Suspense
+            fallback={
+              <main className="collection-page" aria-busy="true">
+                <p className="section-note">Loading pro crosshairs…</p>
+              </main>
+            }
+          >
+            <ProsView
+              onCompare={compare}
+              onCopy={(text, label) => void copy(text, label)}
+              onCopyLink={(settings) => void copy(shareLinkFor(settings), 'Share link')}
+              onDownload={exportNamed}
+              onEdit={editNamed}
+              onSave={favorites.saveNamed}
+              savedKeys={savedKeys}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
       <footer className="site-footer">
         <p className="privacy-note">

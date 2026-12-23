@@ -46,7 +46,8 @@ export function usePreferenceSync(
       conflict = false,
       failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const controller = new AbortController();
+    /** The request in flight. AbortSignal.any would combine its timeout and disposal, but Safari before 17.4 lacks it. */
+    let request: AbortController | undefined;
     function persist() {
       // The hook already holds the in-memory edit. Only durable writes establish ownership for cleanup.
       if (!desired && (!persisted || JSON.stringify(read(key, null)) !== JSON.stringify(persisted))) {
@@ -87,9 +88,12 @@ export function usePreferenceSync(
       const sent = loaded ? desired : null;
       if (sent) setStatus('pending');
       else if (!loaded) setStatus('loading');
+      const controller = new AbortController();
+      request = controller;
+      const timeout = setTimeout(() => controller.abort(), 12000);
       try {
         const response = await fetch('/api/preferences', {
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+          signal: controller.signal,
           method: sent ? 'PUT' : 'GET',
           headers: { 'X-CSRF-Token': csrf.current, 'Content-Type': 'application/json' },
           body: sent ? JSON.stringify({ preferences: { gameView: sent }, revision }) : undefined,
@@ -150,6 +154,8 @@ export function usePreferenceSync(
         busy = false;
         setStatus(navigator.onLine ? 'error' : 'offline');
         if (++failures <= 5) schedule(Math.min(30000, 1000 * 2 ** failures));
+      } finally {
+        clearTimeout(timeout);
       }
     }
     function retry() {
@@ -195,7 +201,7 @@ export function usePreferenceSync(
     document.addEventListener('visibilitychange', refresh);
     return () => {
       disposed = true;
-      controller.abort();
+      request?.abort();
       controls.current = null;
       clearTimeout(timer);
       window.removeEventListener('online', online);

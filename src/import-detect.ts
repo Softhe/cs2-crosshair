@@ -119,8 +119,10 @@ const codesIn = (text: string) =>
     ...(text.match(CSGO_CODE) ?? []),
     ...(text.match(DASHLESS_CSGO_CODE) ?? []),
   ].map(normalizeCode);
+// Only the path counts: a host such as csgostats.gg is not a crosshair.
 const carriesCrosshair = (link: string) =>
-  /[?&](?:code|crosshair|settings)=/i.test(link) || /\/cs(?:go-?|[a-z0-9]{44})/i.test(link);
+  /[?&](?:code|crosshair|settings)=/i.test(link) ||
+  /^(?:https?:\/\/)?[^/?]+\/cs(?:go-|go[a-z0-9]{25}|[a-z0-9]{44})/i.test(link);
 
 /** Whether the text is a library backup file (`{"version":…,"entries":[…]}`). */
 function isBackup(text: string): boolean {

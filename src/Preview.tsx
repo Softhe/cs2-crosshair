@@ -292,7 +292,8 @@ export function Preview({
     const resize = new ResizeObserver(invalidateDraw);
     resize.observe(canvas);
     const intersection = new IntersectionObserver((entries) => {
-      visible = entries[0]!.isIntersecting;
+      // Several changes can arrive together; the last one is current.
+      visible = entries[entries.length - 1]!.isIntersecting;
       schedule();
     });
     intersection.observe(canvas);

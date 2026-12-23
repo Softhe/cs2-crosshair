@@ -273,3 +273,12 @@
 .compare-row button:active {
   background: var(--panel);
 }
+
+/* The explanation takes its own line when it would be squeezed beside the choices. */
+.recovery-panel {
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+.recovery-panel p {
+  flex: 1 1 300px;
+}

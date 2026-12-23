@@ -19,3 +19,12 @@ test('a slider drag is one undo step; other settings, pauses and ungrouped chang
   for (let i = 1; i < 40; i++) capped = pushUndo(capped.items, at(i), capped.last, undefined, 0);
   assert.equal(capped.items.length, 30);
 });
+
+test('a held group outlasts pauses until it is ended', () => {
+  const at = (n: number) => ({ ...defaults, cl_crosshair_gap: n });
+  let step = pushUndo([], at(0), null, 'picker', 0);
+  step = pushUndo(step.items, at(1), { key: 'picker', at: Infinity }, 'picker', 60_000);
+  assert.deepEqual(step.items, [at(0)]);
+  step = pushUndo(step.items, at(2), null, 'picker', 60_001); // endGroup clears the group
+  assert.equal(step.items.length, 2);
+});
