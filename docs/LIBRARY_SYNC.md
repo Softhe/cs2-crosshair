@@ -20,6 +20,12 @@ Signing in must not silently upload a guest library. Offer an explicit choice to
 
 A failed save remains pending locally and the UI must distinguish that state from a completed server save. Retrying sends the pending changes again. Concurrent writes use a server revision. An HTTP 409 is a conflict to reconcile, not permission to overwrite another device's changes. The local queue retains the last server snapshot and pending entries. Comparing that baseline with local and remote records identifies additions, edits, and deletions. Concurrent edits preserve both versions when they cannot be combined safely.
 
+## Unreadable stored data
+
+- A guest library that is partly or wholly unreadable is copied exactly as stored to `delli.v3.library-unreadable` (then `-2` and so on) before its readable part replaces it. Without room for that copy, nothing is replaced: the readable entries are shown, saving is paused, and Library offers the original as a download before continuing.
+- An unreadable queue of an account's unsynced favorites is never repaired silently, because a favorite left out would sync as a deletion. Sync pauses and Library offers the original, then either the readable additions and edits or the Steam library alone. Both can only add to the account library. Removals that had not synced are not repeated.
+- Copies stay until the user downloads and deletes them in Library.
+
 ## Authentication and server contract
 
 Valve documents Steam browser sign-in as [OpenID 2.0](https://partner.steamgames.com/doc/features/auth#website). The site redirects the browser to Steam Community, verifies the returned assertion, and receives a SteamID. The [Steam OpenID provider documentation](https://steamcommunity.com/dev) specifies the provider and claimed-identity format. Basic OpenID authentication does not require a Steam Web API key.

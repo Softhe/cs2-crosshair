@@ -112,7 +112,9 @@ export function Segmented({
           aria-label={o.listLabel ? o.label : undefined}
           tabIndex={i === index ? 0 : -1}
           data-value={o.value}
-          onClick={() => onChange(o.value)}
+          onClick={() => {
+            if (o.value !== value) onChange(o.value);
+          }}
           onKeyDown={(e) => move(e, i)}
         >
           {o.listLabel ?? o.label}

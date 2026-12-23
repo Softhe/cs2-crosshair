@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ChevronDown, Minus, Plus } from 'lucide-react';
 import { Segmented, Select, Switch, type ChoiceOption } from './Choice';
 import {
@@ -32,21 +32,24 @@ export function NumberControl({
   disabled?: boolean;
 }) {
   const format = (n: number) => ((field.step ?? 1) < 1 ? n.toFixed(2) : String(n));
-  const [draft, setDraft] = useState(format(value));
-  useEffect(() => setDraft(format(value)), [value, field.step]);
+  /** Text being typed. Null shows the value itself, so an untouched field can never commit an outdated one. */
+  const [draft, setDraft] = useState<string | null>(null);
+  useEffect(() => setDraft(null), [value, field.step]);
   const step = field.step ?? 1;
   const min = field.min ?? 0;
   const max = field.max ?? 255;
   const normalize = (n: number) =>
     Number((Math.round(Math.max(min, Math.min(max, n)) / step) * step).toFixed(2));
   const commit = () => {
+    if (draft === null) return;
+    setDraft(null);
     // Accept a decimal comma too; the field always shows a dot, as CS2 and the config files do.
     const n = Number(draft.replace(',', '.'));
     if (draft.trim() && Number.isFinite(n)) {
       const normalized = normalize(n);
-      setDraft(format(normalized));
-      onChange(normalized);
-    } else setDraft(format(value));
+      // Leaving the field unchanged is not an edit: it must not add an undo step or replace the saved draft.
+      if (normalized !== value) onChange(normalized);
+    }
   };
   return (
     <div className="number-controls">
@@ -77,7 +80,7 @@ export function NumberControl({
         aria-valuenow={value}
         aria-valuemin={min}
         aria-valuemax={max}
-        value={draft}
+        value={draft ?? format(value)}
         disabled={disabled}
         aria-describedby={field.hint ? `${field.key}-hint` : undefined}
         onChange={(e) => setDraft(e.target.value)}
@@ -87,11 +90,11 @@ export function NumberControl({
           if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
             e.preventDefault();
             // Step from what is typed, when it is a number, so an uncommitted edit is not thrown away.
-            const typed = Number(draft.replace(',', '.'));
-            const from = draft.trim() && Number.isFinite(typed) ? typed : value;
+            const typed = Number(draft?.replace(',', '.'));
+            const from = draft?.trim() && Number.isFinite(typed) ? typed : value;
             const next = normalize(from + (e.key === 'ArrowUp' ? step : -step));
-            setDraft(format(next));
-            onChange(next);
+            setDraft(null);
+            if (next !== value) onChange(next);
           }
         }}
       />
@@ -210,18 +213,19 @@ export function parseHex(text: string): string | null {
 
 /** A typed hex color, applied on Enter or blur. Anything that is not a color reverts to the current value. */
 function HexInput({ label, hex, onChange }: { label: string; hex: string; onChange: (hex: string) => void }) {
-  const [draft, setDraft] = useState(hex.toUpperCase());
-  useEffect(() => setDraft(hex.toUpperCase()), [hex]);
+  const [draft, setDraft] = useState<string | null>(null);
+  useEffect(() => setDraft(null), [hex]);
   const commit = () => {
+    if (draft === null) return;
     const parsed = parseHex(draft);
     if (parsed && parsed !== hex) onChange(parsed);
-    setDraft((parsed ?? hex).toUpperCase());
+    setDraft(null);
   };
   return (
     <input
       className="text-input hex-input"
       aria-label={label}
-      value={draft}
+      value={draft ?? hex.toUpperCase()}
       maxLength={7}
       spellCheck={false}
       autoComplete="off"
@@ -230,7 +234,7 @@ function HexInput({ label, hex, onChange }: { label: string; hex: string; onChan
       onKeyDown={(e) => {
         if (e.key === 'Enter') e.currentTarget.blur();
         if (e.key === 'Escape') {
-          setDraft(hex.toUpperCase());
+          setDraft(null);
           e.stopPropagation();
         }
       }}
@@ -243,11 +247,14 @@ export function ColorRow({
   s,
   set,
   setMany,
+  endGroup,
 }: {
+  endGroup: () => void;
   outline?: boolean;
   s: Settings;
   set: (key: string, value: number) => void;
-  setMany: (values: Record<string, number>) => void;
+  /** Changes with the same `group` are one undo step until `endGroup`. */
+  setMany: (values: Record<string, number>, group?: string) => void;
 }) {
   const [open, toggle] = useState(false);
   const prefix = outline ? 'cl_crosshairoutline_' : 'cl_crosshaircolor_';
@@ -255,12 +262,26 @@ export function ColorRow({
   const channel = (suffix: string): number => s[prefix + suffix] ?? 0;
   const hex = '#' + ['r', 'g', 'b'].map((c) => channel(c).toString(16).padStart(2, '0')).join('');
   // Apply all three channels as one change so a single Undo restores the previous color.
-  const setHex = (color: string) =>
+  const setHex = (color: string, group?: string) => {
+    if (color === hex) return;
     setMany(
       Object.fromEntries(
         ['r', 'g', 'b'].map((c, i) => [prefix + c, parseInt(color.slice(1 + i * 2, 3 + i * 2), 16)]),
       ),
+      group,
     );
+  };
+  // React reports the picker's drag; only the native change event tells that the picker was closed.
+  const picker = useRef<HTMLInputElement>(null);
+  const end = useRef(endGroup);
+  end.current = endGroup;
+  useEffect(() => {
+    const input = picker.current;
+    if (!open || !input) return;
+    const closed = () => end.current();
+    input.addEventListener('change', closed);
+    return () => input.removeEventListener('change', closed);
+  }, [open]);
   return (
     <>
       <div className="setting-row">
@@ -278,10 +299,14 @@ export function ColorRow({
         <div className="color-panel">
           <div className="color-top">
             <input
+              ref={picker}
+              // Opening the picker starts a new undo step.
+              onClick={endGroup}
               type="color"
               aria-label={outline ? 'Outline color' : 'Crosshair color'}
               value={hex}
-              onChange={(e) => setHex(e.target.value)}
+              // The picker reports every color it is dragged across.
+              onChange={(e) => setHex(e.target.value, prefix + 'picker')}
             />
             <HexInput label={`${outline ? 'Outline' : 'Crosshair'} hex color`} hex={hex} onChange={setHex} />
             <div className="color-presets">
@@ -391,16 +416,18 @@ export function SettingsList({
   s,
   set,
   load,
+  endGroup,
   draftSaved,
   exportCfg,
 }: {
+  endGroup: () => void;
   exportCfg: () => void;
   s: Settings;
   set: (key: string, value: number) => void;
-  load: (settings: Settings) => void;
+  load: (settings: Settings, group?: string) => void;
   draftSaved: boolean;
 }) {
-  const setMany = (values: Record<string, number>) => load({ ...s, ...values });
+  const setMany = (values: Record<string, number>, group?: string) => load({ ...s, ...values }, group);
   const visibleFields = styleFields(s);
   const [first, second, ...rest] = visibleFields;
   if (!first || !second) return null;
@@ -425,9 +452,11 @@ export function SettingsList({
           <h2 id="color-heading">Color and outline</h2>
           <span>02</span>
         </div>
-        <ColorRow s={s} set={set} setMany={setMany} />
+        <ColorRow s={s} set={set} setMany={setMany} endGroup={endGroup} />
         <Row field={second} s={s} set={set} />
-        {s.cl_crosshair_drawoutline !== 0 && <ColorRow s={s} set={set} setMany={setMany} outline />}
+        {s.cl_crosshair_drawoutline !== 0 && (
+          <ColorRow s={s} set={set} setMany={setMany} endGroup={endGroup} outline />
+        )}
       </section>
       <section className="settings-section" aria-labelledby="behavior-heading">
         <div className="section-title">

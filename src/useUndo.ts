@@ -5,7 +5,7 @@ import type { Settings } from './model';
 export const UNDO_GROUP_MS = 1000;
 export type UndoGroup = { key: string; at: number } | null;
 
-/** Pure push step: a grouped change continuing the previous group keeps the existing entry. */
+/** Pure push step (an `at` of Infinity keeps the group open until it is ended): a grouped change continuing the previous group keeps the existing entry. */
 export function pushUndo(
   items: Settings[],
   prev: Settings,
@@ -25,11 +25,12 @@ export function useUndo(settings: Settings) {
   const [future, setFuture] = useState<Settings[]>([]);
   const last = useRef<UndoGroup>(null);
   const push = useCallback(
-    (prev: Settings = settings, group?: string) => {
+    /** `held`: the group lasts until endGroup or another change, however long the pauses. */
+    (prev: Settings = settings, group?: string, held = false) => {
       setFuture([]);
       const now = Date.now(),
         previous = last.current;
-      last.current = group ? { key: group, at: now } : null;
+      last.current = group ? { key: group, at: held ? Infinity : now } : null;
       setUndo((items) => pushUndo(items, prev, previous, group, now).items);
     },
     [settings],

@@ -207,6 +207,9 @@ export function useFavorites({
 
   function updateFavorite() {
     if (!editingFavorite) return;
+    // Only the name and settings sync; without a change to them no sync result would follow the notice.
+    const syncs =
+      editingFavorite.name !== savedName.trim() || settingsKey(editingFavorite.settings) !== settingsKey(s);
     if (!savedName.trim()) {
       notify('Give your crosshair a name.', 'warning');
       return;
@@ -242,7 +245,8 @@ export function useFavorites({
       notify('This crosshair is already saved as ' + duplicate + '.', 'warning');
       return;
     }
-    if (saved) notifySaved('Saved crosshair updated.');
+    if (saved && sync.user && !syncs) notify('Saved crosshair updated.', 'success');
+    else if (saved) notifySaved('Saved crosshair updated.');
     else
       notify('Update could not be saved on this device. Export a backup or free browser storage.', 'error');
   }

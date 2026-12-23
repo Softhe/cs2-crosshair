@@ -37,7 +37,14 @@ test('Vercel SPA fallback preserves code links and never captures account API ro
   const fallback = new RegExp('^' + config.rewrites[0].source + '$');
   for (const path of ['/', '/custom', '/CSxkMfFVRUG6fRehdb2CvLNuajHopsuAQ5O38aVLPTTPHj', '/missing'])
     assert.equal(fallback.test(path), true, path);
-  for (const path of ['/api', '/api/', '/api/session', '/api/auth/steam/callback', '/api/unknown'])
+  for (const path of [
+    '/api',
+    '/api/',
+    '/api/session',
+    '/api/auth/steam/callback',
+    '/api/unknown',
+    '/assets/ProsView-old.js',
+  ])
     assert.equal(fallback.test(path), false, path);
   assert.equal(config.rewrites[0].destination, '/index.html');
 });

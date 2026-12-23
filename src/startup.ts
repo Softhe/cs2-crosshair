@@ -1,5 +1,5 @@
 import { decode } from './codec';
-import { studioStart, validateSettings, type Settings } from './model';
+import { migrateSettings, studioStart, type Settings } from './model';
 import { read } from './storage';
 
 export function message(error: unknown) {
@@ -10,7 +10,7 @@ export function message(error: unknown) {
 export function savedDraft(): Settings {
   let draft: Settings;
   try {
-    draft = validateSettings(read('draft', studioStart));
+    draft = migrateSettings(read('draft', studioStart));
   } catch {
     // A stale or corrupt local draft is not the user's link error: start from defaults quietly.
     draft = studioStart;

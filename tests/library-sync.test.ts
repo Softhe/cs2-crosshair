@@ -206,3 +206,14 @@ test('outage retries start at 5 seconds, double to 5 minutes and never undercut 
     'Library sync is unavailable. Your saved local changes are retained.',
   );
 });
+test('devices that changed nothing take the server order instead of rewriting it', () => {
+  // One device added "new" at the front; the other still lists the older favorites.
+  const before = [item('a'), item('b')];
+  const server = [item('new'), item('a'), item('b')];
+  assert.deepEqual(mergeConflict(before, before, server), server);
+  assert.deepEqual(mergeConflict(before, server, before), server);
+  // The stored copy of a change already in hand is the same change, not a reason to reorder it.
+  assert.deepEqual(mergeConflict(before, server, server), server);
+  const reordered = [item('b'), item('a')];
+  assert.deepEqual(mergeConflict(before, before, reordered), reordered);
+});

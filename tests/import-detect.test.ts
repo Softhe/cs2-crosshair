@@ -264,3 +264,10 @@ test('a link with a lowercase or dashless code imports', () => {
   const dashless = 'csgo' + legacyCode.slice(5).replace(/-/g, '');
   assert.equal(decode(`https://delli.cc/?code=${dashless}`).legacy, decode(legacyCode).legacy);
 });
+
+test('a stats site link beside a code is not a second crosshair', () => {
+  for (const link of ['https://csgostats.gg/player/1', 'https://csgo.com/x', 'www.csgostats.gg/player/1'])
+    assert.deepEqual(detectImport(`mine: ${code} (${link})`), { kind: 'code', text: code });
+  assert.equal(detectImport('https://csgostats.gg/player/1').kind, 'unknown');
+  assert.equal(detectImport(`https://delli.cc/${legacyCode}`).kind, 'link');
+});
