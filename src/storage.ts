@@ -1,4 +1,4 @@
-import { migrateSettings, safeAlias, type Settings } from './model';
+import { cleanName, migrateSettings, safeAlias, type Settings } from './model';
 import { newId } from './ids';
 export type Saved = {
   id: string;
@@ -115,7 +115,7 @@ export function validateLibrary(value: unknown): Saved[] {
       !item ||
       typeof item !== 'object' ||
       typeof item.name !== 'string' ||
-      !item.name.trim() ||
+      !cleanName(item.name).trim() ||
       item.name.length > 80 ||
       typeof item.favorite !== 'boolean'
     )
@@ -127,7 +127,7 @@ export function validateLibrary(value: unknown): Saved[] {
     ids.add(id);
     return {
       id,
-      name: item.name,
+      name: cleanName(item.name),
       alias: safeAlias(typeof item.alias === 'string' ? item.alias : ''),
       favorite: item.favorite,
       date: typeof item.date === 'string' ? item.date : new Date().toISOString(),

@@ -19,7 +19,7 @@ import {
 } from './library-backup';
 import { LibraryView } from './LibraryView';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { download, initial, message } from './startup';
+import { download, initial, message, savedDraft } from './startup';
 import { useUndo } from './useUndo';
 import { usePreviousDraft } from './usePreviousDraft';
 import { useToast } from './useToast';
@@ -61,7 +61,8 @@ const viewFromUrl = (): View => {
 function App() {
   const [start] = useState(initial);
   const [s, setSettings] = useState(start.settings);
-  const undoHistory = useUndo(s);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const undoHistory = useUndo(s, editingId);
   const drafts = usePreviousDraft(start.settings, !!start.linked);
   const previous = drafts.previous;
   const [reference, setReference] = useState<Settings | null>(null);
@@ -101,7 +102,7 @@ function App() {
   }
   const code = useMemo(() => encode(s), [s]);
 
-  const { toast, toastTone, notify, setToast } = useToast(() => {
+  const { toast, toastTone, toastAction, notify, setToast } = useToast(() => {
     const steamFailed = new URLSearchParams(location.search).get('steam') === 'failed';
     return {
       text: steamFailed
@@ -173,11 +174,25 @@ function App() {
     undoHistory.push(s, key);
     setSettings((prev) => ({ ...prev, [key]: value }));
   }
+  /** Replace the crosshair with another one. A favorite being edited is released, so Update cannot overwrite it. */
   function load(settings: Settings) {
     beginEdit();
     drafts.replacing(s);
-    undoHistory.push(s);
+    undoHistory.push(s, undefined, false, true);
     setSettings({ ...settings });
+    setEditingId(null);
+  }
+  /** Moving across a load restores what was being edited there, unless that favorite is gone by now. */
+  function restoreTarget(target: string | null | undefined) {
+    if (target === undefined) return;
+    setEditingId(library.some((item) => item.favorite && item.id === target) ? target : null);
+  }
+  function redo() {
+    beginEdit();
+    undoHistory.redo((value, target) => {
+      setSettings(value);
+      restoreTarget(target);
+    });
   }
   function reset() {
     load({ ...studioStart });
@@ -185,8 +200,9 @@ function App() {
   }
   function goBack() {
     beginEdit();
-    undoHistory.goBack((value) => {
+    undoHistory.goBack((value, target) => {
       setSettings(value);
+      restoreTarget(target);
       if (previous && settingsKey(value) === settingsKey(previous)) drafts.drop(previous);
     });
   }
@@ -196,6 +212,8 @@ function App() {
     alias,
     aliasError,
     setAlias,
+    editingId,
+    setEditingId,
     sync,
     notify,
     load,
@@ -215,7 +233,6 @@ function App() {
     code,
     apply: (settings, review) => {
       load(settings);
-      favorites.setEditingId(null);
       favorites.remember(settings);
       // Show the imported crosshair in the preview instead of keeping the sheet over it,
       // unless the sheet still holds conversion notes or alias choices to read.
@@ -350,7 +367,6 @@ function App() {
   /** Open a pro's crosshair in the editor as a fresh draft named after the player. */
   function editNamed(name: string, settings: Settings) {
     load(settings);
-    favorites.setEditingId(null);
     // When these settings are already a favorite, the save panel describes that entry, so show its name
     // (set here too, because the sync effect in useFavorites does not re-run if the editor already held them).
     const key = settingsKey(settings);
@@ -377,9 +393,9 @@ function App() {
   }
   /** Merge a backup into the library. Throws a message fit to show when the backup is invalid or cannot be saved. */
   function restoreBackupText(text: string) {
-    let entries;
+    let entries: Saved[], unreadable: number;
     try {
-      entries = parseBackup(text);
+      ({ entries, unreadable } = parseBackup(text));
     } catch (error) {
       throw Error(error instanceof SyntaxError ? 'This backup is not valid JSON.' : message(error));
     }
@@ -391,7 +407,7 @@ function App() {
       })
     )
       throw Error('Backup could not be saved. Free browser storage and try again.');
-    const report = backupMergeMessage(result!);
+    const report = backupMergeMessage(result!, unreadable);
     notify(report.text, report.tone);
   }
 
@@ -400,7 +416,11 @@ function App() {
       if (view !== 'editor' || modal || !(event.ctrlKey || event.metaKey)) return;
       if (event.key === 'Enter') {
         event.preventDefault();
-        void copy(commands(s), 'Console commands');
+        // In the import box the shortcut belongs to the text typed there, not to the crosshair it would replace.
+        const importing =
+          imports.importDraft !== null && (event.target as Element | null)?.id === 'import-text';
+        if (importing) imports.doImport();
+        else void copy(commands(s), 'Console commands');
       } else if (['y', 'z'].includes(event.key.toLowerCase()) && !event.altKey) {
         // Text fields keep their own undo; sliders, selects and the page undo the crosshair.
         const target = event.target;
@@ -408,13 +428,11 @@ function App() {
           target instanceof HTMLTextAreaElement ||
           (target instanceof HTMLInputElement && !['range', 'checkbox', 'color'].includes(target.type)) ||
           (target instanceof HTMLElement && target.isContentEditable);
-        const redo = event.shiftKey || event.key.toLowerCase() === 'y';
-        if (typing || !(redo ? undoHistory.canRedo : undoHistory.canUndo)) return;
+        const forward = event.shiftKey || event.key.toLowerCase() === 'y';
+        if (typing || !(forward ? undoHistory.canRedo : undoHistory.canUndo)) return;
         event.preventDefault();
-        if (redo) {
-          beginEdit();
-          undoHistory.redo(setSettings);
-        } else goBack();
+        if (forward) redo();
+        else goBack();
       }
     };
     window.addEventListener('keydown', handler);
@@ -503,7 +521,6 @@ function App() {
                     onClick={() => {
                       load(previous);
                       drafts.drop(previous);
-                      favorites.setEditingId(null);
                     }}
                   >
                     Restore previous draft
@@ -554,7 +571,6 @@ function App() {
                       onClick={() => {
                         load(reference);
                         setReference(s);
-                        favorites.setEditingId(null);
                       }}
                     >
                       Swap A/B
@@ -573,10 +589,7 @@ function App() {
             }
             retry={preferenceSync.retry}
             accept={preferenceSync.accept}
-            redo={() => {
-              beginEdit();
-              undoHistory.redo(setSettings);
-            }}
+            redo={redo}
             canRedo={undoHistory.canRedo}
             map={preview.map}
             setMap={preview.setMap}
@@ -642,6 +655,8 @@ function App() {
           damaged={sync.damagedQueue}
           onRecoverQueue={sync.recoverQueue}
           onReplaceGuest={sync.replaceGuest}
+          conflictCopies={sync.conflictCopies}
+          onDismissConflicts={sync.dismissConflicts}
           onRetry={() => {
             void sync.retry().then((ok) => {
               if (ok) notify('Library is up to date.', 'success');
@@ -719,7 +734,7 @@ function App() {
           </button>
         </div>
       )}
-      <Toast text={toast} tone={toastTone} onDismiss={() => setToast('')} />
+      <Toast text={toast} tone={toastTone} action={toastAction} onDismiss={() => setToast('')} />
       <Dialogs
         dialogRef={dialogRef}
         modal={modal}
@@ -760,4 +775,28 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(
+  <ErrorBoundary
+    fallback={() => (
+      <main className="not-found">
+        <Crosshair size={52} />
+        <h1>Something went wrong</h1>
+        <p role="alert">
+          The studio stopped because of an error in the page. Your draft and library are still saved in this
+          browser.
+        </p>
+        <button className="quiet-button" onClick={() => location.reload()}>
+          Reload page
+        </button>
+        <button
+          className="quiet-button"
+          onClick={() => download(downloadConfig(savedDraft(), ''), 'crosshair.cfg')}
+        >
+          Download saved draft
+        </button>
+      </main>
+    )}
+  >
+    <App />
+  </ErrorBoundary>,
+);

@@ -297,6 +297,13 @@ export function migrateSettings(value: unknown): Settings {
     }
   }
 }
+/**
+ * A crosshair name without control characters or halves of a split emoji. PostgreSQL cannot store either, so one
+ * such name would keep a whole library from syncing.
+ */
+export function cleanName(name: string): string {
+  return name.replace(/[\u0000-\u001f\u007f]|\p{Surrogate}/gu, '');
+}
 /** Bare command words that cannot be an alias. Prefixes (exit_strategy, crosshair_fan) are fine. */
 const reservedCommands = new Set([
   'exec',
@@ -354,52 +361,7 @@ export const codeSettingKeys = [
   'cl_ironsight_dot_scale',
   'cl_crosshair_screen_height',
 ];
-export function sameCodeSettings(a: Settings, b: Settings): boolean {
-  return codeSettingKeys.every((key) => a[key] === b[key]);
-}
-export function cfg(s: Settings): string {
-  return '// delli.cc Crosshair Studio | CS2 September 2026\n' + commandsArray(s).join('\n') + '\n';
-}
 export function autoexec(s: Settings, name: string): string {
   const alias = safeAlias(name);
   return alias ? `alias ${alias} "exec crosshair_${alias}.cfg"` : commands(s);
 }
-export const presets = [
-  {
-    name: 'Small static',
-    settings: {
-      ...defaults,
-      cl_crosshairstyle: 4,
-      cl_crosshair_length: 4,
-      cl_crosshair_thickness: 1,
-      cl_crosshair_gap: 2,
-      cl_crosshair_recoil: 0,
-    },
-  },
-  {
-    name: 'Dot',
-    settings: { ...defaults, cl_crosshairstyle: 6, cl_crosshair_thickness: 3, cl_crosshair_recoil: 0 },
-  },
-  {
-    name: 'High visibility',
-    settings: {
-      ...defaults,
-      cl_crosshairstyle: 4,
-      cl_crosshair_length: 12,
-      cl_crosshair_thickness: 3,
-      cl_crosshaircolor_r: 255,
-      cl_crosshaircolor_g: 220,
-      cl_crosshaircolor_b: 0,
-    },
-  },
-  {
-    name: 'Classic green',
-    settings: {
-      ...defaults,
-      cl_crosshairstyle: 2,
-      cl_crosshair_dynamic_splitalpha_innermod: 1,
-      cl_crosshair_dynamic_splitalpha_outermod: 0.5,
-      cl_crosshair_dynamic_maxdist_splitratio: 0.35,
-    },
-  },
-];

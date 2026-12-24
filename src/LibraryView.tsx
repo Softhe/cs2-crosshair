@@ -6,6 +6,7 @@ import { Preview } from './Preview';
 import { SteamMark } from './SteamAccount';
 import { encode } from './codec';
 import { settingsKey, limitLibrary, type Saved } from './storage';
+import type { Notify } from './useToast';
 
 type Props = {
   library: Saved[];
@@ -19,7 +20,10 @@ type Props = {
   onDownload: (item: Saved) => void;
   onBackup: () => void;
   onRestore: () => void;
-  notify: (text: string, tone?: 'success' | 'warning' | 'error' | 'info') => void;
+  notify: Notify;
+  /** Names of favorites changed here and on another device at once, both of which were kept. */
+  conflictCopies: string[];
+  onDismissConflicts: () => void;
   user: { steamId: string } | null;
   status: string;
   syncing: boolean;
@@ -134,9 +138,11 @@ export function LibraryView(p: Props) {
       return;
     }
     let full = false,
-      duplicate = false;
+      duplicate = false,
+      before: Saved[] = [];
     // Move the toggled entry to the front so a full 20-entry history drops the oldest entry, not this one.
     const saved = p.setLibrary((items) => {
+      before = items;
       const target = items.find((entry) => entry.id === item.id);
       if (!target) return items;
       if (
@@ -159,6 +165,32 @@ export function LibraryView(p: Props) {
     if (duplicate) p.notify('This crosshair is already a favorite.', 'warning');
     else if (full) p.notify('Favorite limit reached.', 'warning');
     else if (!saved) p.notify('Change could not be saved on this device.', 'error');
+    else if (item.favorite)
+      p.notify(`${item.name} moved to Recent imports.`, 'info', {
+        label: 'Undo',
+        run: () => refavorite(item.id, before),
+      });
+  }
+  /** Undo an unfavorite: back to its place among the favorites, with the recent entry it may have pushed out. */
+  function refavorite(id: string, before: Saved[]) {
+    let full = false;
+    const saved = p.setLibrary((items) => {
+      const old = before.find((entry) => entry.id === id);
+      if (!old || items.some((entry) => entry.id === id && entry.favorite)) return items;
+      const favorites = items.filter((entry) => entry.favorite);
+      if (favorites.length >= 50) {
+        full = true;
+        return items;
+      }
+      favorites.splice(before.filter((entry) => entry.favorite).indexOf(old), 0, old);
+      const kept = items.filter((entry) => !entry.favorite && entry.id !== id);
+      const ids = new Set(items.map((entry) => entry.id));
+      const pushedOut = before.filter((entry) => !entry.favorite && !ids.has(entry.id));
+      return limitLibrary([...favorites, ...kept, ...pushedOut]);
+    });
+    if (full) p.notify('Favorite limit reached.', 'warning');
+    else if (!saved) p.notify('Change could not be saved on this device.', 'error');
+    else setSelectedId(id);
   }
   return (
     <main className="collection-page" aria-label="Crosshair library">
@@ -216,6 +248,17 @@ export function LibraryView(p: Props) {
         onReplaceGuest={p.onReplaceGuest}
         notify={p.notify}
       />
+      {p.conflictCopies.length > 0 && (
+        <section className="guest-merge" aria-label="Changed on two devices">
+          <p>
+            Changed here and on another device at the same time, so both versions were kept:{' '}
+            {p.conflictCopies.join(', ')}. Compare them and remove the one you do not want.
+          </p>
+          <button className="quiet-button" onClick={p.onDismissConflicts}>
+            Dismiss
+          </button>
+        </section>
+      )}
       {p.user && p.hasGuestFavorites && (
         <section className="guest-merge">
           <p>

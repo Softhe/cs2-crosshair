@@ -78,7 +78,28 @@ export type Decoded = {
   legacy: boolean;
   note?: string;
   /** Converter notes for an old version-1 code. */ warnings?: string[];
+  /** Values the game allows but the studio does not, fitted into range. */
+  adjusted?: ConfigAdjustment[];
 };
+/**
+ * Fit what a code carries into the studio's ranges. The console accepts more than the menu (gap -12), so the game
+ * can export such codes. A style or outline mode the studio does not know has no nearest value and still fails.
+ */
+function fitCode(s: Settings): { settings: Settings; adjusted?: ConfigAdjustment[]; note?: string } {
+  const adjusted: ConfigAdjustment[] = [];
+  const fitted = { ...s };
+  for (const [key, from] of Object.entries(s)) {
+    const to = fitSetting(key, from);
+    // Tolerance: values read back from hundredths carry float noise, which is not an adjustment.
+    if (to === undefined || Math.abs(to - from) < 1e-9) continue;
+    fitted[key] = to;
+    adjusted.push({ key, from, to, kept: false });
+  }
+  const settings = validateSettings(fitted);
+  return adjusted.length
+    ? { settings, adjusted, note: `Crosshair imported. ${adjustmentList(adjusted)}` }
+    : { settings };
+}
 export function decode(input: string, legacyHeight = 1080, base: Settings = defaults): Decoded {
   const text = input.trim();
   if (/^https?:\/\//i.test(text)) {
@@ -105,7 +126,7 @@ export function decode(input: string, legacyHeight = 1080, base: Settings = defa
       // Compare what the code stores, so float noise (0.30000000000000004) that encodes identically is not a conflict.
       if (parsed && encode(settings) !== encode(parsed.settings))
         throw Error('The link contains conflicting crosshair settings.');
-      return { settings, legacy: parsed?.legacy ?? false, note: parsed?.note, warnings: parsed?.warnings };
+      return { ...parsed, settings, legacy: parsed?.legacy ?? false };
     }
     return parsed!;
   }
@@ -142,7 +163,7 @@ export function decode(input: string, legacyHeight = 1080, base: Settings = defa
     s.cl_crosshair_dynamic_maxdist_splitratio = Number((bits >> 21n) & 127n) / 100;
     s.cl_ironsight_usecrosshaircolor = Number((bits >> 28n) & 1n);
     s.cl_ironsight_dot_scale = (b[22]! + 10) / 100;
-    return { settings: validateSettings(s), legacy: false };
+    return { ...fitCode(s), legacy: false };
   }
   if (/^CSGO(-[A-Za-z0-9]{5}){5}$/.test(code)) {
     const b = unpack(code.slice(5).replaceAll('-', ''), 18, true);
@@ -175,10 +196,13 @@ export function decode(input: string, legacyHeight = 1080, base: Settings = defa
     s.cl_crosshair_thickness = (bits >>> 23) & 31;
     s.cl_crosshair_drawoutline = b[1] === 4 ? (b[13]! >> 4) & 3 : (b[2]! >> 5) & 1;
     s.cl_crosshair_screen_height = view.getUint16(14, true);
+    const fitted = fitCode(s);
     return {
-      settings: validateSettings(s),
+      ...fitted,
       legacy: true,
-      note: 'Imported a September CSGO code. Outline color and scope dot settings were absent and use defaults.',
+      note:
+        'Imported a September CSGO code. Outline color and scope dot settings were absent and use defaults.' +
+        (fitted.adjusted ? ' ' + adjustmentList(fitted.adjusted) : ''),
     };
   }
   if (/^CS[A-Za-z0-9]+$/.test(code) && !code.startsWith('CSGO'))
@@ -245,18 +269,18 @@ export function importConfig(text: string, base = defaults): ConfigImport {
     leftovers: [...leftovers],
   };
 }
-export function importCommands(text: string, base = defaults): Settings {
-  return importConfig(text, base).settings;
-}
-/** One-line summary of config adjustments for a notice. */
-export function describeAdjustments(adjusted: ConfigAdjustment[]): string {
+function adjustmentList(adjusted: ConfigAdjustment[]): string {
   const shown = adjusted
     .slice(0, 3)
     .map((a) =>
       a.kept ? `${a.key} ${a.from} is not supported, kept ${a.to}` : `${a.key} ${a.from} → ${a.to}`,
     );
   const more = adjusted.length > 3 ? `, and ${adjusted.length - 3} more` : '';
-  return `Config imported. Adjusted to supported values: ${shown.join('; ')}${more}.`;
+  return `Adjusted to supported values: ${shown.join('; ')}${more}.`;
+}
+/** One-line summary of config adjustments for a notice. */
+export function describeAdjustments(adjusted: ConfigAdjustment[]): string {
+  return `Config imported. ${adjustmentList(adjusted)}`;
 }
 /** The notice for a finished config import: what was applied, adjusted and skipped. */
 export function describeConfigImport(result: ConfigImport): { text: string; tone: 'success' | 'warning' } {

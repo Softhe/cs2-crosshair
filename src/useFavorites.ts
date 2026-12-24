@@ -13,6 +13,8 @@ export function useFavorites({
   alias,
   aliasError,
   setAlias,
+  editingId,
+  setEditingId,
   sync,
   notify,
   load,
@@ -22,6 +24,9 @@ export function useFavorites({
   alias: string;
   aliasError: string;
   setAlias: (alias: string) => void;
+  /** The favorite that "Update saved crosshair" changes. Kept by the app, because loading and undo release it. */
+  editingId: string | null;
+  setEditingId: (id: string | null) => void;
   sync: Sync;
   notify: Notify;
   load: (settings: Settings) => void;
@@ -29,7 +34,6 @@ export function useFavorites({
 }) {
   const { library, setLibrary } = sync;
   const [savedName, setSavedName] = useState('My crosshair');
-  const [editingId, setEditingId] = useState<string | null>(null);
   useEffect(() => {
     if (
       editingId &&
@@ -51,7 +55,9 @@ export function useFavorites({
       awaitingSaveSync.current = false;
       notify(
         sync.status === 'synced'
-          ? 'Crosshair saved and synced to Steam.'
+          ? sync.conflictCopies.length
+            ? 'Crosshair saved and synced. Another device had changed the library too; see Library for the copies kept.'
+            : 'Crosshair saved and synced to Steam.'
           : rateLimited
             ? 'Crosshair saved. ' + sync.error
             : 'Crosshair saved on this device. Sync failed. Retry sync in Library.',
@@ -265,7 +271,6 @@ export function useFavorites({
     favoriteCount: library.filter((item) => item.favorite).length,
     savedName,
     setSavedName,
-    setEditingId,
     currentFavorite,
     editingFavorite,
     saveSyncLabel,

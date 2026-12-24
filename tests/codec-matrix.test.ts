@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { encode, decode, importCommands } from '../src/codec';
-import { defaults, styles, fieldBounds, cfg, commands, validateSettings, type Settings } from '../src/model';
+import { encode, decode, importConfig } from '../src/codec';
+import { downloadConfig } from '../src/config-export';
+import { defaults, styles, fieldBounds, commands, validateSettings, type Settings } from '../src/model';
 
+const importCommands = (text: string) => importConfig(text).settings;
+const cfg = (settings: Settings) => downloadConfig(settings, '');
 const sharedKeys = Object.keys(defaults).filter(
   (key) =>
     key.startsWith('cl_crosshaircolor_') ||
@@ -103,7 +106,7 @@ function payloadCode(mutate: (bytes: Uint8Array) => void): string {
   return code;
 }
 
-test('checksummed unsupported versions, reserved bits, and out-of-range packed values are rejected', () => {
+test('checksummed unsupported versions, reserved bits, and unknown styles and outline modes are rejected', () => {
   assert.doesNotThrow(() => decode(payloadCode(() => {})));
   for (const mutate of [
     (bytes: Uint8Array) => {
@@ -122,20 +125,28 @@ test('checksummed unsupported versions, reserved bits, and out-of-range packed v
       bytes[4] = 10;
     },
     (bytes: Uint8Array) => {
-      bytes[13] = 33;
-    },
-    (bytes: Uint8Array) => {
       bytes[13] = 192;
-    },
-    (bytes: Uint8Array) => {
-      bytes[22] = 191;
-    },
-    (bytes: Uint8Array) => {
-      bytes[2] = 239;
-      bytes[3] = 0;
     },
   ])
     assert.throws(() => decode(payloadCode(mutate)));
+});
+
+test('checksummed values just outside the studio range are fitted and reported', () => {
+  for (const [offset, value, key, from, to] of [
+    [13, 33, 'cl_crosshair_thickness', 33, 32],
+    [22, 191, 'cl_ironsight_dot_scale', 2.01, 2],
+    [2, 239, 'cl_crosshair_screen_height', 239, 240],
+  ] as const) {
+    const result = decode(
+      payloadCode((bytes) => {
+        if (offset === 2) bytes[3] = 0;
+        bytes[offset] = value;
+      }),
+    );
+    assert.equal(result.settings[key], to);
+    assert.deepEqual(result.adjusted, [{ key, from, to, kept: false }]);
+    encode(result.settings);
+  }
 });
 
 test('reserved-byte and version errors name the offending offset and value', () => {

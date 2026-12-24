@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { decode, encode, importConfig, describeConfigImport } from '../src/codec';
 import { convertLegacy } from '../src/converter';
 import { aliasCrosshairs, describeDetected, detectImport } from '../src/import-detect';
-import { defaults, studioStart, cfg } from '../src/model';
+import { defaults, studioStart } from '../src/model';
 import { downloadConfig } from '../src/config-export';
 
 const code = encode({ ...studioStart, cl_crosshair_gap: -2 });
@@ -111,7 +111,10 @@ test('a quoted // is a value, not a comment', () => {
     importConfig('cl_crosshair_gap "3" // was 2\ncl_crosshair_length 4', defaults).settings.cl_crosshair_gap,
     3,
   );
-  assert.equal(importConfig(cfg({ ...defaults, cl_crosshair_gap: -7 })).settings.cl_crosshair_gap, -7);
+  assert.equal(
+    importConfig(downloadConfig({ ...defaults, cl_crosshair_gap: -7 }, '')).settings.cl_crosshair_gap,
+    -7,
+  );
 });
 
 test('a full old config.cfg over 32 KiB converts from its crosshair lines', () => {
@@ -270,4 +273,15 @@ test('a stats site link beside a code is not a second crosshair', () => {
     assert.deepEqual(detectImport(`mine: ${code} (${link})`), { kind: 'code', text: code });
   assert.equal(detectImport('https://csgostats.gg/player/1').kind, 'unknown');
   assert.equal(detectImport(`https://delli.cc/${legacyCode}`).kind, 'link');
+});
+
+test('a Markdown link and the same link repeated are one link', () => {
+  const link = 'https://delli.cc/?code=' + encode(studioStart);
+  for (const text of [`[${link}](${link})`, `[mine](${link})`, `${link}. ${link}`, `(${link})`])
+    assert.deepEqual(detectImport(text), { kind: 'link', text: link }, text);
+});
+test('a downloaded original is recognized as a backup', () => {
+  assert.equal(detectImport('[{"id":"a"}]').kind, 'backup');
+  assert.equal(detectImport('{"base":{},"entries":[],"history":[]}').kind, 'backup');
+  assert.equal(detectImport('[Console] cl_crosshair_gap -2').kind, 'config');
 });
