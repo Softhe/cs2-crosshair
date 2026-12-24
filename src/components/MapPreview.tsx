@@ -147,7 +147,9 @@ export function MapPreview({
     <div className="fit-note empty-note" role="status">
       {colorAlpha === 0 && !outlineShown
         ? 'Opacity is 0, so this crosshair is invisible. Raise Opacity under Color to see it.'
-        : 'These settings draw no visible pixels. Check Opacity, Length and Center Dot.'}
+        : previewMode === 'crosshair' && s.cl_crosshair_thickness === 0
+          ? 'Thickness is 0, so this crosshair has nothing to draw. Raise Thickness to see it.'
+          : 'These settings draw no visible pixels. Check Opacity, Length and Center Dot.'}
     </div>
   );
   // Motion only exists for dynamic styles and Follow Recoil; explain a button that would otherwise do nothing.

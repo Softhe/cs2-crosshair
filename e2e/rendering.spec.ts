@@ -333,3 +333,10 @@ test('an invisible crosshair that is also too large shows both notices', async (
   await expect(notices.locator('.empty-note')).toBeInViewport();
   await expect(notices.locator('.fit-note:not(.empty-note), .clipping-warning')).toHaveCount(1);
 });
+
+test('an empty crosshair caused by zero thickness names Thickness', async ({ page }) => {
+  await load(page, { cl_crosshairstyle: 4, cl_crosshair_thickness: 0, cl_crosshairdot: 1 });
+  await expect(page.locator('.empty-note')).toContainText('Thickness is 0');
+  await load(page, { cl_crosshairstyle: 4, cl_crosshair_thickness: 1, cl_crosshairdot: 1 });
+  await expect(page.locator('.empty-note')).toHaveCount(0);
+});
