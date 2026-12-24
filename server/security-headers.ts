@@ -25,5 +25,9 @@ export const securityHeaders: Readonly<Record<string, string>> = {
   'Strict-Transport-Security': 'max-age=63072000',
 };
 
-/** Built files carry a hash of their contents in their name, so a copy never goes out of date. */
-export const hashedAssetCache = 'public, max-age=31536000, immutable';
+/**
+ * Built files carry a hash of their contents in their name, so a copy never goes out of date.
+ * One day rather than a year: Vercel also sends this header with a missing file's 404, and a
+ * browser must not remember that a chunk is missing long after a rollback has brought it back.
+ */
+export const hashedAssetCache = 'public, max-age=86400, immutable';
