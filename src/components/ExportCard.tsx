@@ -1,8 +1,12 @@
 import { Copy, Download, Link, Star } from 'lucide-react';
+import { useMemo } from 'react';
+import { decode } from '../codec';
+import { settingsKey } from '../storage';
 import { autoexec, commands, type Settings } from '../model';
 
 export type ExportCardProps = {
   s: Settings;
+  code: string;
   alias: string;
   aliasError: string;
   setAlias: (value: string) => void;
@@ -14,6 +18,7 @@ export type ExportCardProps = {
 };
 
 export function ExportCard(p: ExportCardProps) {
+  const incomplete = useMemo(() => settingsKey(decode(p.code).settings) !== settingsKey(p.s), [p.code, p.s]);
   return (
     <>
       <div className="split-actions">
@@ -35,14 +40,16 @@ export function ExportCard(p: ExportCardProps) {
         </button>
         <span className="format-note">
           Code: crosshair and scope dot. Link and .cfg: all {Object.keys(p.s).length} settings.
+          {incomplete && <strong> Some settings will be lost with a game code. Use a link or .cfg.</strong>}
         </span>
       </div>
       <details className="export-advanced">
         <summary>Advanced export</summary>
         <div className="advanced-export-content">
           <p className="code-hint">
-            The share code is what CS2 imports, and it carries only crosshair and scope dot settings. Links and config
-            files also keep the other menu settings, such as sniper and friendly-crosshair options.
+            The share code is what CS2 imports, and it carries only crosshair and scope dot settings. Links
+            and config files also keep the other menu settings, such as sniper and friendly-crosshair options.
+            Copy console commands to apply settings directly in CS2, or download a reusable config.
           </p>
           <label className="field-label" htmlFor="alias">
             Alias name<span>Optional</span>
@@ -73,7 +80,11 @@ export function ExportCard(p: ExportCardProps) {
             <summary>
               Console commands <span>{Object.keys(p.s).length} settings</span>
             </summary>
-            <textarea readOnly value={commands(p.s).split('; ').join('\n')} aria-label="Generated console commands" />
+            <textarea
+              readOnly
+              value={commands(p.s).split('; ').join('\n')}
+              aria-label="Generated console commands"
+            />
           </details>
           <button
             className="full quiet-button"

@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
-  await page.route('**/entrance.js*', route => route.fulfill({ contentType: 'text/javascript', body: '' }));
-  await page.route('**/api/session', route => route.fulfill({ json: { user: null, available: false } }));
+  await page.route('**/entrance.js*', (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  await page.route('**/api/session', (route) => route.fulfill({ json: { user: null, available: false } }));
 });
 
 test('the 4x inset sits under the map on phones and over it on wider screens', async ({ page }, info) => {

@@ -19,13 +19,17 @@ const roleOptions = [
 ];
 const sourceName = new URL(source).hostname;
 const updatedLabel = new Date(updated + 'T00:00:00Z').toLocaleDateString('en', {
-  year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+  timeZone: 'UTC',
 });
 
 type Props = {
   onCopy: (text: string, label: string) => void;
   onCopyLink: (settings: Settings) => void;
   onDownload: (name: string, settings: Settings) => void;
+  onCompare: (s: Settings) => void;
   onEdit: (name: string, settings: Settings) => void;
   onSave: (name: string, settings: Settings) => void;
   /** Settings keys of crosshairs already in the library, to mark saved pros. */
@@ -41,7 +45,10 @@ export default function ProsView(p: Props) {
   const query = useDeferredValue(search);
   const { detailHeading, revealDetail } = useCollectionDetail();
   const visible = useMemo(() => filterPros(players, query, roles[role - 1] ?? null), [query, role]);
-  const selected = visible.find((pro) => pro.slug === selectedSlug) ?? players.find((pro) => pro.slug === selectedSlug) ?? visible[0];
+  const selected =
+    visible.find((pro) => pro.slug === selectedSlug) ??
+    players.find((pro) => pro.slug === selectedSlug) ??
+    visible[0];
   const selectedSettings = selected ? proSettings(selected) : null;
   const isSaved = (settings: Settings) => p.savedKeys.has(settingsKey(settings));
 
@@ -57,8 +64,8 @@ export default function ProsView(p: Props) {
           <p className="eyebrow">Pro players</p>
           <h1>Pro crosshairs</h1>
           <p className="intro">
-            CS2 share codes for {players.length} professional players. Preview one, copy its code, or open it in the
-            editor.
+            CS2 share codes for {players.length} professional players. Preview one, copy its code, or open it
+            in the editor.
           </p>
         </div>
         <span className="collection-count">{players.length} players</span>
@@ -96,7 +103,10 @@ export default function ProsView(p: Props) {
               const decoded = proSettings(pro);
               const settings = 'settings' in decoded ? decoded.settings : null;
               return (
-                <article className={`library-item ${selected?.slug === pro.slug ? 'selected' : ''}`} key={pro.slug}>
+                <article
+                  className={`library-item ${selected?.slug === pro.slug ? 'selected' : ''}`}
+                  key={pro.slug}
+                >
                   <button
                     className="library-preview"
                     aria-label={`Preview ${pro.player}`}
@@ -165,8 +175,8 @@ export default function ProsView(p: Props) {
             <a href={source} target="_blank" rel="noopener noreferrer">
               {sourceName}
             </a>
-            , updated {updatedLabel}. Pros publish old CSGO codes; these were converted to CS2 codes assuming a 1080p
-            screen, so pixel sizes are approximate. Check the result in game.
+            , updated {updatedLabel}. Pros publish old CSGO codes; these were converted to CS2 codes assuming
+            a 1080p screen, so pixel sizes are approximate. Check the result in game.
           </p>
         </section>
         <section className="selected-crosshair" aria-label="Selected pro crosshair">
@@ -175,7 +185,9 @@ export default function ProsView(p: Props) {
               <h2 ref={detailHeading} tabIndex={-1}>
                 {selected.player}
               </h2>
-              <p className="pro-selected-meta">{[selected.team, selected.role].filter(Boolean).join(' · ')}</p>
+              <p className="pro-selected-meta">
+                {[selected.team, selected.role].filter(Boolean).join(' · ')}
+              </p>
               <div className="collection-map">
                 <Preview settings={selectedSettings.settings} zoom={2} fit paused />
               </div>
@@ -222,6 +234,9 @@ export default function ProsView(p: Props) {
                   Edit crosshair
                 </button>
               </div>
+              <button className="quiet-button full" onClick={() => p.onCompare(selectedSettings.settings)}>
+                Compare with current
+              </button>
             </>
           ) : (
             <p className="section-note">Select a player to preview their crosshair here.</p>

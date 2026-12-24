@@ -5,7 +5,7 @@
   // A shared crosshair link opens straight on that crosshair and leaves the intro for a later plain visit.
   const params = new URLSearchParams(location.search);
   const replay = params.get('intro') === 'preview';
-  const shared = ['code', 'crosshair', 'settings'].some((key) => params.has(key)) || location.pathname.startsWith('/CS');
+  const shared = ['code', 'crosshair', 'settings'].some((key) => params.has(key)) || /^\/cs/i.test(location.pathname);
   if (shared && !replay) return;
   try {
     const seen = localStorage.getItem('delli.v3.intro-seen');

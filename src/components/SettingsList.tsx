@@ -1,9 +1,24 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ChevronDown, Minus, Plus } from 'lucide-react';
 import { Segmented, Select, Switch, type ChoiceOption } from './Choice';
-import { crosshairFields, grenadeKeep, grenadeTypes, sniperFields, styleFields, type Field, type Settings } from '../model';
+import {
+  crosshairFields,
+  grenadeKeep,
+  grenadeTypes,
+  sniperFields,
+  styleFields,
+  type Field,
+  type Settings,
+} from '../model';
 
-const shapeKeys = new Set(['cl_crosshair_thickness', 'cl_crosshairdot', 'cl_crosshair_length', 'cl_crosshair_gap', 'cl_crosshair_t', 'cl_crosshair_dynamic_maxdist_splitratio']);
+const shapeKeys = new Set([
+  'cl_crosshair_thickness',
+  'cl_crosshairdot',
+  'cl_crosshair_length',
+  'cl_crosshair_gap',
+  'cl_crosshair_t',
+  'cl_crosshair_dynamic_maxdist_splitratio',
+]);
 
 export function NumberControl({
   field,
@@ -17,26 +32,34 @@ export function NumberControl({
   disabled?: boolean;
 }) {
   const format = (n: number) => ((field.step ?? 1) < 1 ? n.toFixed(2) : String(n));
-  const [draft, setDraft] = useState(format(value));
-  useEffect(() => setDraft(format(value)), [value, field.step]);
+  /** Text being typed. Null shows the value itself, so an untouched field can never commit an outdated one. */
+  const [draft, setDraft] = useState<string | null>(null);
+  useEffect(() => setDraft(null), [value, field.step]);
   const step = field.step ?? 1;
   const min = field.min ?? 0;
   const max = field.max ?? 255;
-  const normalize = (n: number) => Number((Math.round(Math.max(min, Math.min(max, n)) / step) * step).toFixed(2));
+  const normalize = (n: number) =>
+    Number((Math.round(Math.max(min, Math.min(max, n)) / step) * step).toFixed(2));
   const commit = () => {
+    if (draft === null) return;
+    setDraft(null);
     // Accept a decimal comma too; the field always shows a dot, as CS2 and the config files do.
     const n = Number(draft.replace(',', '.'));
     if (draft.trim() && Number.isFinite(n)) {
       const normalized = normalize(n);
-      setDraft(format(normalized));
-      onChange(normalized);
-    } else setDraft(format(value));
+      // Leaving the field unchanged is not an edit: it must not add an undo step or replace the saved draft.
+      if (normalized !== value) onChange(normalized);
+    }
   };
   return (
     <div className="number-controls">
       <input
         type="range"
-        style={{ '--range-fill': `${100 * (value - (field.min ?? 0)) / (((field.max ?? 255) - (field.min ?? 0)) || 1)}%` } as CSSProperties}
+        style={
+          {
+            '--range-fill': `${(100 * (value - (field.min ?? 0))) / ((field.max ?? 255) - (field.min ?? 0) || 1)}%`,
+          } as CSSProperties
+        }
         aria-label={`${field.label} slider`}
         min={field.min}
         max={field.max}
@@ -57,7 +80,7 @@ export function NumberControl({
         aria-valuenow={value}
         aria-valuemin={min}
         aria-valuemax={max}
-        value={draft}
+        value={draft ?? format(value)}
         disabled={disabled}
         aria-describedby={field.hint ? `${field.key}-hint` : undefined}
         onChange={(e) => setDraft(e.target.value)}
@@ -67,11 +90,11 @@ export function NumberControl({
           if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
             e.preventDefault();
             // Step from what is typed, when it is a number, so an uncommitted edit is not thrown away.
-            const typed = Number(draft.replace(',', '.'));
-            const from = draft.trim() && Number.isFinite(typed) ? typed : value;
+            const typed = Number(draft?.replace(',', '.'));
+            const from = draft?.trim() && Number.isFinite(typed) ? typed : value;
             const next = normalize(from + (e.key === 'ArrowUp' ? step : -step));
-            setDraft(format(next));
-            onChange(next);
+            setDraft(null);
+            if (next !== value) onChange(next);
           }
         }}
       />
@@ -116,7 +139,15 @@ function choiceOptions(field: Field): ChoiceOption[] {
 }
 
 /** Yes/no settings become a switch, a few short choices a segmented control, and longer lists a dropdown. */
-function OptionControl({ field, value, onChange }: { field: Field; value: number; onChange: (value: number) => void }) {
+function OptionControl({
+  field,
+  value,
+  onChange,
+}: {
+  field: Field;
+  value: number;
+  onChange: (value: number) => void;
+}) {
   const options = choiceOptions(field);
   const props = {
     id: field.key,
@@ -126,7 +157,8 @@ function OptionControl({ field, value, onChange }: { field: Field; value: number
     onChange,
     describedBy: field.hint ? `${field.key}-hint` : undefined,
   };
-  const binary = options.length === 2 && options.some((o) => o.value === 0) && options.some((o) => o.value === 1);
+  const binary =
+    options.length === 2 && options.some((o) => o.value === 0) && options.some((o) => o.value === 1);
   if (binary) return <Switch {...props} />;
   if (segmentLabels[field.key]) return <Segmented {...props} />;
   return <Select {...props} />;
@@ -146,17 +178,27 @@ export function Row({
 }) {
   return (
     <>
-    <div className={`setting-row${shortLabel ? ' nested' : ''}`}>
-      <label htmlFor={field.key}>
-        {shortLabel ?? field.label}
-      </label>
-      {field.options ? (
-        <OptionControl field={field} value={s[field.key] ?? 0} onChange={(value) => set(field.key, value)} />
-      ) : (
-        <NumberControl field={field} value={s[field.key] ?? 0} onChange={(value) => set(field.key, value)} />
+      <div className={`setting-row${shortLabel ? ' nested' : ''}`}>
+        <label htmlFor={field.key}>{shortLabel ?? field.label}</label>
+        {field.options ? (
+          <OptionControl
+            field={field}
+            value={s[field.key] ?? 0}
+            onChange={(value) => set(field.key, value)}
+          />
+        ) : (
+          <NumberControl
+            field={field}
+            value={s[field.key] ?? 0}
+            onChange={(value) => set(field.key, value)}
+          />
+        )}
+      </div>
+      {field.hint && (
+        <p id={`${field.key}-hint`} className="code-hint setting-hint">
+          {field.hint}
+        </p>
       )}
-    </div>
-    {field.hint && <p id={`${field.key}-hint`} className="code-hint setting-hint">{field.hint}</p>}
     </>
   );
 }
@@ -171,18 +213,19 @@ export function parseHex(text: string): string | null {
 
 /** A typed hex color, applied on Enter or blur. Anything that is not a color reverts to the current value. */
 function HexInput({ label, hex, onChange }: { label: string; hex: string; onChange: (hex: string) => void }) {
-  const [draft, setDraft] = useState(hex.toUpperCase());
-  useEffect(() => setDraft(hex.toUpperCase()), [hex]);
+  const [draft, setDraft] = useState<string | null>(null);
+  useEffect(() => setDraft(null), [hex]);
   const commit = () => {
+    if (draft === null) return;
     const parsed = parseHex(draft);
     if (parsed && parsed !== hex) onChange(parsed);
-    setDraft((parsed ?? hex).toUpperCase());
+    setDraft(null);
   };
   return (
     <input
       className="text-input hex-input"
       aria-label={label}
-      value={draft}
+      value={draft ?? hex.toUpperCase()}
       maxLength={7}
       spellCheck={false}
       autoComplete="off"
@@ -191,7 +234,7 @@ function HexInput({ label, hex, onChange }: { label: string; hex: string; onChan
       onKeyDown={(e) => {
         if (e.key === 'Enter') e.currentTarget.blur();
         if (e.key === 'Escape') {
-          setDraft(hex.toUpperCase());
+          setDraft(null);
           e.stopPropagation();
         }
       }}
@@ -204,11 +247,14 @@ export function ColorRow({
   s,
   set,
   setMany,
+  endGroup,
 }: {
+  endGroup: () => void;
   outline?: boolean;
   s: Settings;
   set: (key: string, value: number) => void;
-  setMany: (values: Record<string, number>) => void;
+  /** Changes with the same `group` are one undo step until `endGroup`. */
+  setMany: (values: Record<string, number>, group?: string) => void;
 }) {
   const [open, toggle] = useState(false);
   const prefix = outline ? 'cl_crosshairoutline_' : 'cl_crosshaircolor_';
@@ -216,15 +262,36 @@ export function ColorRow({
   const channel = (suffix: string): number => s[prefix + suffix] ?? 0;
   const hex = '#' + ['r', 'g', 'b'].map((c) => channel(c).toString(16).padStart(2, '0')).join('');
   // Apply all three channels as one change so a single Undo restores the previous color.
-  const setHex = (color: string) =>
-    setMany(Object.fromEntries(['r', 'g', 'b'].map((c, i) => [prefix + c, parseInt(color.slice(1 + i * 2, 3 + i * 2), 16)])));
+  const setHex = (color: string, group?: string) => {
+    if (color === hex) return;
+    setMany(
+      Object.fromEntries(
+        ['r', 'g', 'b'].map((c, i) => [prefix + c, parseInt(color.slice(1 + i * 2, 3 + i * 2), 16)]),
+      ),
+      group,
+    );
+  };
+  // React reports the picker's drag; only the native change event tells that the picker was closed.
+  const picker = useRef<HTMLInputElement>(null);
+  const end = useRef(endGroup);
+  end.current = endGroup;
+  useEffect(() => {
+    const input = picker.current;
+    if (!open || !input) return;
+    const closed = () => end.current();
+    input.addEventListener('change', closed);
+    return () => input.removeEventListener('change', closed);
+  }, [open]);
   return (
     <>
       <div className="setting-row">
-        <span>
-          {label}
-        </span>
-        <button className="swatch" aria-label={`Edit ${label}`} aria-expanded={open} onClick={() => toggle(!open)}>
+        <span>{label}</span>
+        <button
+          className="swatch"
+          aria-label={`Edit ${label}`}
+          aria-expanded={open}
+          onClick={() => toggle(!open)}
+        >
           <span style={{ backgroundColor: hex, opacity: channel('a') / 255 }} />
         </button>
       </div>
@@ -232,10 +299,14 @@ export function ColorRow({
         <div className="color-panel">
           <div className="color-top">
             <input
+              ref={picker}
+              // Opening the picker starts a new undo step.
+              onClick={endGroup}
               type="color"
               aria-label={outline ? 'Outline color' : 'Crosshair color'}
               value={hex}
-              onChange={(e) => setHex(e.target.value)}
+              // The picker reports every color it is dragged across.
+              onChange={(e) => setHex(e.target.value, prefix + 'picker')}
             />
             <HexInput label={`${outline ? 'Outline' : 'Crosshair'} hex color`} hex={hex} onChange={setHex} />
             <div className="color-presets">
@@ -289,11 +360,15 @@ function OtherSettings({ s, set }: { s: Settings; set: (key: string, value: numb
       <div className="other-settings-groups">
         <section aria-labelledby="other-spectating">
           <h3 id="other-spectating">Spectating and teammates</h3>
-          {crosshairFields.map((field) => <Row key={field.key} field={field} s={s} set={set} />)}
+          {crosshairFields.map((field) => (
+            <Row key={field.key} field={field} s={s} set={set} />
+          ))}
         </section>
         <section aria-labelledby="other-sniper">
           <h3 id="other-sniper">Sniper rifles</h3>
-          {sniperFields.map((field) => <Row key={field.key} field={field} s={s} set={set} />)}
+          {sniperFields.map((field) => (
+            <Row key={field.key} field={field} s={s} set={set} />
+          ))}
         </section>
         <section aria-labelledby="other-grenades">
           <h3 id="other-grenades">Grenades</h3>
@@ -302,9 +377,31 @@ function OtherSettings({ s, set }: { s: Settings; set: (key: string, value: numb
             const shown = s[`cl_grenadecrosshair_${type}`] !== 0;
             return (
               <div key={type} className="grenade-group">
-                <Row field={{ key: `cl_grenadecrosshair_${type}`, label: name, options: [[1, 'Yes'], [0, 'No']] }} s={s} set={set} />
+                <Row
+                  field={{
+                    key: `cl_grenadecrosshair_${type}`,
+                    label: name,
+                    options: [
+                      [1, 'Yes'],
+                      [0, 'No'],
+                    ],
+                  }}
+                  s={s}
+                  set={set}
+                />
                 {shown && (
-                  <Row field={{ key: `cl_grenadecrosshairdelay_${type}`, label: `${name} delay (seconds)`, min: 0, max: 5, step: 0.01 }} s={s} set={set} shortLabel="Delay (seconds)" />
+                  <Row
+                    field={{
+                      key: `cl_grenadecrosshairdelay_${type}`,
+                      label: `${name} delay (seconds)`,
+                      min: 0,
+                      max: 5,
+                      step: 0.01,
+                    }}
+                    s={s}
+                    set={set}
+                    shortLabel="Delay (seconds)"
+                  />
                 )}
               </div>
             );
@@ -315,37 +412,70 @@ function OtherSettings({ s, set }: { s: Settings; set: (key: string, value: numb
   );
 }
 
-export function SettingsList({ s, set, load, draftSaved }: {
+export function SettingsList({
+  s,
+  set,
+  load,
+  endGroup,
+  draftSaved,
+  exportCfg,
+}: {
+  endGroup: () => void;
+  exportCfg: () => void;
   s: Settings;
   set: (key: string, value: number) => void;
-  load: (settings: Settings) => void;
+  load: (settings: Settings, group?: string) => void;
   draftSaved: boolean;
 }) {
-  const setMany = (values: Record<string, number>) => load({ ...s, ...values });
+  const setMany = (values: Record<string, number>, group?: string) => load({ ...s, ...values }, group);
   const visibleFields = styleFields(s);
   const [first, second, ...rest] = visibleFields;
   if (!first || !second) return null;
-  const isShapeField = (field: Field) => shapeKeys.has(field.key) && (field.key !== 'cl_crosshair_dynamic_maxdist_splitratio' || s.cl_crosshairstyle === 9);
+  const isShapeField = (field: Field) =>
+    shapeKeys.has(field.key) &&
+    (field.key !== 'cl_crosshair_dynamic_maxdist_splitratio' || s.cl_crosshairstyle === 9);
   return (
     <div className="editor">
       <section className="settings-section" aria-labelledby="shape-heading">
-        <div className="section-title"><h2 id="shape-heading">Shape</h2><span>01</span></div>
+        <div className="section-title">
+          <h2 id="shape-heading">Shape</h2>
+          <span>01</span>
+        </div>
         <Row field={first} s={s} set={set} />
 
-        {rest.filter(isShapeField).map(field => <Row key={field.key} field={field} s={s} set={set} />)}
+        {rest.filter(isShapeField).map((field) => (
+          <Row key={field.key} field={field} s={s} set={set} />
+        ))}
       </section>
       <section className="settings-section" aria-labelledby="color-heading">
-        <div className="section-title"><h2 id="color-heading">Color and outline</h2><span>02</span></div>
-        <ColorRow s={s} set={set} setMany={setMany} />
+        <div className="section-title">
+          <h2 id="color-heading">Color and outline</h2>
+          <span>02</span>
+        </div>
+        <ColorRow s={s} set={set} setMany={setMany} endGroup={endGroup} />
         <Row field={second} s={s} set={set} />
-        {s.cl_crosshair_drawoutline !== 0 && <ColorRow s={s} set={set} setMany={setMany} outline />}
+        {s.cl_crosshair_drawoutline !== 0 && (
+          <ColorRow s={s} set={set} setMany={setMany} endGroup={endGroup} outline />
+        )}
       </section>
       <section className="settings-section" aria-labelledby="behavior-heading">
-        <div className="section-title"><h2 id="behavior-heading">Behavior and scope</h2><span>03</span></div>
-        {rest.filter(field => !isShapeField(field)).map(field => <Row key={field.key} field={field} s={s} set={set} />)}
+        <div className="section-title">
+          <h2 id="behavior-heading">Behavior and scope</h2>
+          <span>03</span>
+        </div>
+        {rest
+          .filter((field) => !isShapeField(field))
+          .map((field) => (
+            <Row key={field.key} field={field} s={s} set={set} />
+          ))}
       </section>
       <OtherSettings s={s} set={set} />
-      {!draftSaved && <p className="draft-state error-text" role="alert">Draft could not be saved. Export a config to keep your changes.</p>}
+      {!draftSaved && (
+        <p className="draft-state error-text" role="alert">
+          Draft could not be saved. Export a config to keep your changes.{' '}
+          <button onClick={exportCfg}>Download config</button>
+        </p>
+      )}
     </div>
   );
 }

@@ -15,9 +15,11 @@ export function usePreviewState(screenHeight: number, notify: Notify) {
   const display = useDisplayEstimate();
   // Until the visitor picks a resolution, start from their monitor's own instead of assuming one.
   const [gameViewPreference, setGameViewPreference] = useState(() =>
-    gameView(read('game-view', null) ?? { width: display.width, height: display.height }));
+    gameView(read('game-view', null) ?? { width: display.width, height: display.height }),
+  );
+  const [viewSaved, setViewSaved] = useState(true);
   useEffect(() => {
-    write('game-view', gameViewPreference);
+    setViewSaved(write('game-view', gameViewPreference));
   }, [gameViewPreference]);
   // The crosshair is drawn at the resolution it was made for, where one unit is one game pixel.
   // Matching the game replaces that with the configured game render and its stretch.
@@ -43,8 +45,26 @@ export function usePreviewState(screenHeight: number, notify: Notify) {
   };
 
   return {
-    map, setMap, zoom, setZoom, dynamic, setDynamic, previewMode, setPreviewMode, display,
-    gameViewPreference, setGameViewPreference, effectiveHeight, stretch, previewStatus, setPreviewStatus,
-    previewExpanded, setPreviewExpanded, mapRef, fullscreen, toggleFullscreen,
+    map,
+    setMap,
+    zoom,
+    setZoom,
+    dynamic,
+    setDynamic,
+    previewMode,
+    setPreviewMode,
+    display,
+    viewSaved,
+    gameViewPreference,
+    setGameViewPreference,
+    effectiveHeight,
+    stretch,
+    previewStatus,
+    setPreviewStatus,
+    previewExpanded,
+    setPreviewExpanded,
+    mapRef,
+    fullscreen,
+    toggleFullscreen,
   };
 }

@@ -115,14 +115,21 @@ export async function createNeonStore(databaseUrl: string, query?: Query): Promi
       return row ? snapshot(row) : null;
     },
     async preferences(owner) {
-      const [row] = await run('SELECT value FROM preferences WHERE owner=$1', [owner]);
-      return row ? row.value : null;
+      const [row] = await run('SELECT value,updated FROM preferences WHERE owner=$1', [owner]);
+      return { preferences: row ? row.value : null, revision: Number(row?.updated ?? 0) };
     },
-    async savePreferences(owner, value, updated) {
-      await run(
-        'INSERT INTO preferences(owner,value,updated) VALUES ($1,$2::jsonb,$3) ON CONFLICT(owner) DO UPDATE SET value=excluded.value,updated=excluded.updated',
-        [owner, JSON.stringify(value), updated],
-      );
+    async savePreferences(owner, value, updated, revision) {
+      const next = Math.max(updated, revision + 1);
+      const statement =
+        revision === 0
+          ? 'INSERT INTO preferences(owner,value,updated) VALUES ($1,$2::jsonb,$3) ON CONFLICT(owner) DO NOTHING RETURNING updated'
+          : 'UPDATE preferences SET value=$2::jsonb,updated=$3 WHERE owner=$1 AND updated=$4 RETURNING updated';
+      const params =
+        revision === 0
+          ? [owner, JSON.stringify(value), next]
+          : [owner, JSON.stringify(value), next, revision];
+      const [row] = await run(statement, params);
+      return row ? Number(row.updated) : null;
     },
     close() {},
   };

@@ -7,7 +7,10 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/session', (route) => route.fulfill({ json: { user: null, available: true } }));
 });
 
-test('the Pros tab lists pro crosshairs as CS2 codes and keeps its place in the URL', async ({ page, context }) => {
+test('the Pros tab lists pro crosshairs as CS2 codes and keeps its place in the URL', async ({
+  page,
+  context,
+}) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/');
   await page.getByRole('button', { name: 'Pro crosshairs', exact: true }).click();
@@ -75,7 +78,9 @@ test('Steam sign-in from the Pros tab returns to it', async ({ page }) => {
   await page.goto('/?view=pros');
   const link = page.locator('header a.steam-sign-in');
   await expect(link).toBeVisible();
-  expect(new URL((await link.getAttribute('href'))!, page.url()).searchParams.get('returnTo')).toBe('/?view=pros');
+  expect(new URL((await link.getAttribute('href'))!, page.url()).searchParams.get('returnTo')).toBe(
+    '/?view=pros',
+  );
 });
 
 test('in one column, picking a player brings its details into view', async ({ page }, info) => {
@@ -93,9 +98,11 @@ test('editing a pro whose crosshair is already saved shows the saved name', asyn
   const { players } = JSON.parse(readFileSync('src/pro-crosshairs.json', 'utf8')) as {
     players: { player: string; code: string }[];
   };
-  const unique = (name: string) => players.filter((p) => p.player.toLowerCase().includes(name.toLowerCase())).length === 1;
+  const unique = (name: string) =>
+    players.filter((p) => p.player.toLowerCase().includes(name.toLowerCase())).length === 1;
   const byCode = new Map<string, { player: string }[]>();
-  for (const p of players.filter((p) => unique(p.player))) byCode.set(p.code, [...(byCode.get(p.code) ?? []), p]);
+  for (const p of players.filter((p) => unique(p.player)))
+    byCode.set(p.code, [...(byCode.get(p.code) ?? []), p]);
   const [first, second] = [...byCode.values()].find((group) => group.length > 1)!;
   await page.goto('/?view=pros');
   const search = page.getByLabel('Search pro players');

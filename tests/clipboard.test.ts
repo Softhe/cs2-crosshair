@@ -8,8 +8,12 @@ class FakeInput {
   selectionDirection: string | null = 'forward';
   focusCalls: unknown[][] = [];
   selectionCalls: unknown[][] = [];
-  focus(...args: unknown[]) { this.focusCalls.push(args); }
-  setSelectionRange(...args: unknown[]) { this.selectionCalls.push(args); }
+  focus(...args: unknown[]) {
+    this.focusCalls.push(args);
+  }
+  setSelectionRange(...args: unknown[]) {
+    this.selectionCalls.push(args);
+  }
 }
 class FakeTextArea {}
 
@@ -18,11 +22,18 @@ function fakeSelection() {
   const calls: string[] = [];
   const added: unknown[] = [];
   return {
-    calls, added, clone,
+    calls,
+    added,
+    clone,
     rangeCount: 1,
     getRangeAt: (_index: number) => ({ cloneRange: () => clone }),
-    removeAllRanges: () => { calls.push('removeAll'); },
-    addRange: (range: unknown) => { calls.push('add'); added.push(range); },
+    removeAllRanges: () => {
+      calls.push('removeAll');
+    },
+    addRange: (range: unknown) => {
+      calls.push('add');
+      added.push(range);
+    },
   };
 }
 
@@ -36,22 +47,40 @@ function installDom(active: unknown, selection: unknown, execResult: boolean) {
     selected: false,
     removed: false,
     appended: false,
-    setAttribute: (key: string, value: string) => { textarea.attributes[key] = value; },
-    focus: (...args: unknown[]) => { textarea.focusCalls.push(args); },
-    select: () => { textarea.selected = true; },
-    remove: () => { textarea.removed = true; },
+    setAttribute: (key: string, value: string) => {
+      textarea.attributes[key] = value;
+    },
+    focus: (...args: unknown[]) => {
+      textarea.focusCalls.push(args);
+    },
+    select: () => {
+      textarea.selected = true;
+    },
+    remove: () => {
+      textarea.removed = true;
+    },
   };
   const scrolled: unknown[][] = [];
   globals.HTMLInputElement = FakeInput;
   globals.HTMLTextAreaElement = FakeTextArea;
-  Object.defineProperty(globals, 'navigator', {configurable:true, writable:true, value:{}});
-  globals.window = { scrollX: 11, scrollY: 22, scrollTo: (...args: unknown[]) => { scrolled.push(args); } };
+  Object.defineProperty(globals, 'navigator', { configurable: true, writable: true, value: {} });
+  globals.window = {
+    scrollX: 11,
+    scrollY: 22,
+    scrollTo: (...args: unknown[]) => {
+      scrolled.push(args);
+    },
+  };
   globals.document = {
     activeElement: active,
     createElement: () => textarea,
     getSelection: () => selection,
     execCommand: () => execResult,
-    body: { append: (_element: unknown) => { textarea.appended = true; } },
+    body: {
+      append: (_element: unknown) => {
+        textarea.appended = true;
+      },
+    },
   };
   return { textarea, scrolled };
 }
@@ -86,7 +115,11 @@ test('selection fallback preserves input selection, focus and scroll', async () 
 
 test('selection fallback restores ranges when focus is outside inputs', async () => {
   const focusCalls: unknown[][] = [];
-  const panel = { focus: (...args: unknown[]) => { focusCalls.push(args); } };
+  const panel = {
+    focus: (...args: unknown[]) => {
+      focusCalls.push(args);
+    },
+  };
   const selection = fakeSelection();
   installDom(panel, selection, true);
   try {
@@ -116,12 +149,21 @@ test('ClipboardItem writes that read back different text fall back to the select
   const { textarea } = installDom(input, fakeSelection(), true);
   const globals = globalThis as unknown as Record<string, unknown>;
   let clipboardText = 'stale';
-  Object.defineProperty(globals, 'navigator', {configurable:true, writable:true, value:{
-    clipboard: { writeText: async () => {}, write: async () => {}, readText: async () => clipboardText },
-    permissions: { query: async () => ({ state: 'granted' }) },
-  }});
-  globals.ClipboardItem = class { constructor(_items: unknown) {} };
-  (globals.document as { execCommand: () => boolean }).execCommand = () => { clipboardText = 'hello'; return true; };
+  Object.defineProperty(globals, 'navigator', {
+    configurable: true,
+    writable: true,
+    value: {
+      clipboard: { writeText: async () => {}, write: async () => {}, readText: async () => clipboardText },
+      permissions: { query: async () => ({ state: 'granted' }) },
+    },
+  });
+  globals.ClipboardItem = class {
+    constructor(_items: unknown) {}
+  };
+  (globals.document as { execCommand: () => boolean }).execCommand = () => {
+    clipboardText = 'hello';
+    return true;
+  };
   try {
     assert.equal(await copyText('hello'), true);
     assert.equal(textarea.selected, true);

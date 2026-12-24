@@ -1,8 +1,16 @@
 import { Bookmark, Star } from 'lucide-react';
 import type { useFavorites } from '../useFavorites';
 
-export function SaveFavorite({ f }: { f: ReturnType<typeof useFavorites> }) {
-  const { currentFavorite, editingFavorite, saveSyncLabel, savedName, setSavedName, saveFavorite, updateFavorite } = f;
+export function SaveFavorite({ f, manage }: { f: ReturnType<typeof useFavorites>; manage: () => void }) {
+  const {
+    currentFavorite,
+    editingFavorite,
+    saveSyncLabel,
+    savedName,
+    setSavedName,
+    saveFavorite,
+    updateFavorite,
+  } = f;
   return (
     <aside className="sidebar">
       <details className="save-disclosure">
@@ -22,6 +30,12 @@ export function SaveFavorite({ f }: { f: ReturnType<typeof useFavorites> }) {
             <Bookmark size={18} />
             <div>
               <h2>Keep this crosshair</h2>
+              <small>{f.favoriteCount} / 50 favorites</small>
+              {f.favoriteCount >= 50 && (
+                <button type="button" onClick={manage}>
+                  Manage favorites
+                </button>
+              )}
               <p aria-live="polite">
                 {currentFavorite
                   ? 'Saved as ' + currentFavorite.name

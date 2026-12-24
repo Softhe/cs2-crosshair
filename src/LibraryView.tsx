@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
-import type { UpdateLibrary } from './library-sync';
+import type { DamagedQueue, UpdateLibrary } from './library-sync';
+import { RecoveryPanels } from './components/RecoveryPanels';
 import { Bookmark, Copy, Download, Link, Pencil, Search, Star, Trash2, Upload } from 'lucide-react';
 import { useCollectionDetail } from './useCollectionDetail';
 import { Preview } from './Preview';
 import { SteamMark } from './SteamAccount';
 import { encode } from './codec';
-import { limitLibrary, type Saved } from './storage';
+import { settingsKey, limitLibrary, type Saved } from './storage';
 
 type Props = {
   library: Saved[];
   setLibrary: UpdateLibrary;
+  onCompare: (s: Saved['settings']) => void;
   onLoad: (item: Saved) => void;
   onCopy: (text: string, label: string) => void;
   /** Copy a link that carries every setting of one saved crosshair. */
@@ -26,6 +28,9 @@ type Props = {
   available: boolean;
   hasGuestFavorites: boolean;
   onMerge: () => void;
+  damaged: DamagedQueue | null;
+  onRecoverQueue: (recover: boolean) => boolean;
+  onReplaceGuest: () => boolean;
   onRetry: () => void;
   onSignOut: () => void;
   signIn: string;
@@ -76,26 +81,39 @@ export function LibraryView(p: Props) {
     p.notify('Crosshair restored.', 'success');
   }
   const favorites = p.library.filter((item) => item.favorite);
+  const counts = new Map<string, number>();
+  for (const item of favorites) {
+    const key = settingsKey(item.settings);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const duplicates = [...counts.values()].some((n) => n > 1);
   const visible = p.library.filter(
     (item) =>
-      (filter === 'all' || (filter === 'favorites' ? item.favorite : !item.favorite)) &&
-      item.name.toLowerCase().includes(search.toLowerCase()),
+      (filter === 'all' ||
+        (filter === 'duplicates'
+          ? item.favorite && (counts.get(settingsKey(item.settings)) ?? 0) > 1
+          : filter === 'favorites'
+            ? item.favorite
+            : !item.favorite)) &&
+      item.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
   const stored = p.library.find((item) => item.id === selectedId) ?? null;
   const selected = visible.find((item) => item.id === selectedId) ?? stored ?? visible[0];
-  const syncLabel = p.syncing
-    ? 'Syncing your library…'
-    : p.error.startsWith('Changes could not be saved')
-      ? 'Changes could not be saved'
-      : p.status === 'error' && !p.user
-        ? 'Local save failed'
-        : p.user
-          ? p.status === 'synced'
-            ? 'Synced'
-            : p.status === 'loading'
-              ? 'Loading your Steam library…'
-              : 'Saved on this device · waiting to sync'
-          : 'Saved on this device';
+  const syncLabel = p.damaged
+    ? 'Sync paused'
+    : p.syncing
+      ? 'Syncing your library…'
+      : p.error.startsWith('Changes could not be saved')
+        ? 'Changes could not be saved'
+        : p.status === 'error' && !p.user
+          ? 'Local save failed'
+          : p.user
+            ? p.status === 'synced'
+              ? 'Synced'
+              : p.status === 'loading'
+                ? 'Loading your Steam library…'
+                : 'Saved on this device · waiting to sync'
+            : 'Saved on this device';
   function finishRename(item: Saved) {
     const name = rename.trim();
     if (!name) {
@@ -117,11 +135,19 @@ export function LibraryView(p: Props) {
       p.notify('Favorite limit reached.', 'warning');
       return;
     }
-    let full = false;
+    let full = false,
+      duplicate = false;
     // Move the toggled entry to the front so a full 20-entry history drops the oldest entry, not this one.
     const saved = p.setLibrary((items) => {
       const target = items.find((entry) => entry.id === item.id);
       if (!target) return items;
+      if (
+        !target.favorite &&
+        items.some((other) => other.favorite && settingsKey(other.settings) === settingsKey(target.settings))
+      ) {
+        duplicate = true;
+        return items;
+      }
       // Re-check against the merged library: another tab may have filled the last slot since this render.
       if (!target.favorite && items.filter((entry) => entry.favorite).length >= 50) {
         full = true;
@@ -132,7 +158,8 @@ export function LibraryView(p: Props) {
         ...items.filter((entry) => entry.id !== item.id),
       ]);
     });
-    if (full) p.notify('Favorite limit reached.', 'warning');
+    if (duplicate) p.notify('This crosshair is already a favorite.', 'warning');
+    else if (full) p.notify('Favorite limit reached.', 'warning');
     else if (!saved) p.notify('Change could not be saved on this device.', 'error');
   }
   return (
@@ -143,7 +170,9 @@ export function LibraryView(p: Props) {
           <h1>Your crosshair library</h1>
           <p className="intro">Save a name or player nickname. Preview, copy, or edit any saved crosshair.</p>
         </div>
-        <span className="collection-count">{favorites.length} saved</span>
+        <span className="collection-count">
+          {favorites.length} saved · {50 - favorites.length} of 50 slots free
+        </span>
       </div>
       <section className="sync-panel" aria-label="Steam library sync">
         <div>
@@ -166,7 +195,10 @@ export function LibraryView(p: Props) {
               <button onClick={p.onSignOut}>Sign out</button>
             </>
           ) : p.available ? (
-            <a className="steam-sign-in" href={`${p.signIn}?returnTo=${encodeURIComponent('/?view=library')}`}>
+            <a
+              className="steam-sign-in"
+              href={`${p.signIn}?returnTo=${encodeURIComponent('/?view=library')}`}
+            >
               <SteamMark />
               <span>
                 Sign in with Steam<span className="sr-only"> to sync your library</span>
@@ -179,6 +211,13 @@ export function LibraryView(p: Props) {
           )}
         </div>
       </section>
+      <RecoveryPanels
+        user={p.user}
+        damaged={p.damaged}
+        onRecoverQueue={p.onRecoverQueue}
+        onReplaceGuest={p.onReplaceGuest}
+        notify={p.notify}
+      />
       {p.user && p.hasGuestFavorites && (
         <section className="guest-merge">
           <p>
@@ -188,6 +227,26 @@ export function LibraryView(p: Props) {
           <button className="primary-button" onClick={p.onMerge}>
             Add this device's saved crosshairs
           </button>
+        </section>
+      )}
+      {(duplicates || favorites.length >= 50) && (
+        <section className="guest-merge">
+          <p>
+            {favorites.length >= 50
+              ? 'All 50 slots are full. Remove a favorite or edit an existing one.'
+              : 'Some favorites have identical settings. Review them before removing any copies.'}
+          </p>
+          {duplicates && (
+            <button
+              onClick={() => {
+                setFilter('duplicates');
+                setSearch('');
+              }}
+            >
+              Review duplicates
+            </button>
+          )}
+          <button onClick={p.onBackup}>Export backup</button>
         </section>
       )}
       <div className="collection-layout">
@@ -204,6 +263,9 @@ export function LibraryView(p: Props) {
             </div>
             <select aria-label="Library filter" value={filter} onChange={(e) => setFilter(e.target.value)}>
               <option value="favorites">Saved crosshairs</option>
+              {(duplicates || filter === 'duplicates') && (
+                <option value="duplicates">Duplicate favorites</option>
+              )}
               <option value="history">Recent imports</option>
               <option value="all">All crosshairs</option>
             </select>
@@ -218,7 +280,10 @@ export function LibraryView(p: Props) {
                   className="library-preview"
                   aria-label={`Preview ${item.name}`}
                   aria-pressed={selected?.id === item.id}
-                  onClick={() => { setSelectedId(item.id); revealDetail(); }}
+                  onClick={() => {
+                    setSelectedId(item.id);
+                    revealDetail();
+                  }}
                 >
                   <Preview settings={item.settings} zoom={2} decorative fit />
                 </button>
@@ -244,7 +309,11 @@ export function LibraryView(p: Props) {
                   </span>
                 </div>
                 <div className="library-item-actions">
-                  <button aria-label={`Edit ${item.name}`} title="Open in the editor" onClick={() => p.onLoad(item)}>
+                  <button
+                    aria-label={`Edit ${item.name}`}
+                    title="Open in the editor"
+                    onClick={() => p.onLoad(item)}
+                  >
                     Edit
                   </button>
                   <button
@@ -337,7 +406,9 @@ export function LibraryView(p: Props) {
         <section className="selected-crosshair" aria-label="Selected crosshair">
           {selected ? (
             <>
-              <h2 ref={detailHeading} tabIndex={-1}>{selected.name}</h2>
+              <h2 ref={detailHeading} tabIndex={-1}>
+                {selected.name}
+              </h2>
               <div className="collection-map">
                 <Preview settings={selected.settings} zoom={2} fit paused />
               </div>
@@ -348,7 +419,11 @@ export function LibraryView(p: Props) {
                 id="selected-code"
                 className="selected-code"
                 aria-label="Selected crosshair code"
-                onPointerDown={(e) => { e.preventDefault(); e.currentTarget.focus(); e.currentTarget.select(); }}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.focus();
+                  e.currentTarget.select();
+                }}
                 onFocus={(e) => e.currentTarget.select()}
                 onClick={(e) => e.currentTarget.select()}
                 onSelect={(e) => e.currentTarget.select()}
@@ -372,6 +447,9 @@ export function LibraryView(p: Props) {
                   Download .cfg
                 </button>
               </div>
+              <button className="quiet-button full" onClick={() => p.onCompare(selected.settings)}>
+                Compare with current
+              </button>
               <button className="quiet-button full" onClick={() => p.onLoad(selected)}>
                 <Pencil size={15} />
                 Edit crosshair

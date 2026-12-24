@@ -15,7 +15,14 @@ const kilobytes = (bytes: number) => Math.round(bytes / 1000);
  * The import box: an unapplied draft (null while it shows the applied code), its error, and applying
  * a share code, link, current config or pre-2023 config to the editor. A library backup is handed to `onBackup`.
  */
-export function useImport({ s, code, apply, onBackup, setModal, notify }: {
+export function useImport({
+  s,
+  code,
+  apply,
+  onBackup,
+  setModal,
+  notify,
+}: {
   s: Settings;
   code: string;
   /** Load imported settings into the editor and record them. */
@@ -45,12 +52,13 @@ export function useImport({ s, code, apply, onBackup, setModal, notify }: {
   function doImport(text = importText, options: { alias?: string } = {}) {
     try {
       const detected = detectImport(text);
-      const aliases = 'aliases' in detected ? detected.aliases ?? [] : [];
+      const aliases = 'aliases' in detected ? (detected.aliases ?? []) : [];
       if (!options.alias) setAliasChoices(aliases);
       const names = aliases.map((alias) => alias.name).join(', ');
-      const others = !options.alias && aliases.length
-        ? ` This config also keeps crosshairs in ${aliases.length === 1 ? 'the alias' : 'the aliases'} ${names}; choose one under the box to load it instead.`
-        : '';
+      const others =
+        !options.alias && aliases.length
+          ? ` This config also keeps crosshairs in ${aliases.length === 1 ? 'the alias' : 'the aliases'} ${names}; choose one under the box to load it instead.`
+          : '';
       const from = options.alias ? ` from alias ${options.alias}` : '';
       let result: Settings;
       let notes: string[] | null = null;
@@ -61,7 +69,9 @@ export function useImport({ s, code, apply, onBackup, setModal, notify }: {
         return;
       }
       if (detected.kind === 'aliases') {
-        throw Error(`This config keeps ${aliases.length === 1 ? 'a crosshair inside the alias' : `${aliases.length} crosshairs inside the aliases`} ${names}. Choose one below to load it.`);
+        throw Error(
+          `This config keeps ${aliases.length === 1 ? 'a crosshair inside the alias' : `${aliases.length} crosshairs inside the aliases`} ${names}. Choose one below to load it.`,
+        );
       }
       if (detected.kind === 'json') {
         try {
@@ -97,12 +107,23 @@ export function useImport({ s, code, apply, onBackup, setModal, notify }: {
         const imported = importConfig(detected.text, s);
         result = imported.settings;
         const summary = describeConfigImport(imported);
-        notify(`${options.alias ? summary.text.replace(' from the config.', `${from}.`) : summary.text}${others}`, summary.tone);
+        notify(
+          `${options.alias ? summary.text.replace(' from the config.', `${from}.`) : summary.text}${others}`,
+          summary.tone,
+        );
       } else {
-        throw Error(detected.reason ?? 'No crosshair code, share link, crosshair settings or settings JSON found. Paste a CS code, a link, or cl_crosshair lines from a config.');
+        throw Error(
+          detected.reason ??
+            'No crosshair code, share link, crosshair settings or settings JSON found. Paste a CS code, a link, or cl_crosshair lines from a config.',
+        );
       }
       // An alias chosen from the list keeps the other choices on show, so the panel still has something to read.
-      apply(result, Boolean(notes?.length) || aliases.length > 0 || (options.alias !== undefined && aliasChoices.length > 0));
+      apply(
+        result,
+        Boolean(notes?.length) ||
+          aliases.length > 0 ||
+          (options.alias !== undefined && aliasChoices.length > 0),
+      );
       setConversionNotes(notes?.length ? notes : null);
       setDraft(null);
       setImportError('');
@@ -145,8 +166,20 @@ export function useImport({ s, code, apply, onBackup, setModal, notify }: {
   }
 
   return {
-    importText, importDraft, setImportText, importError, setImportError, legacyHeight, setLegacyHeight,
-    conversionNotes, setConversionNotes,
-    clipboardRequest, doImport, pasteCode, importFile, aliasChoices, chooseAlias,
+    importText,
+    importDraft,
+    setImportText,
+    importError,
+    setImportError,
+    legacyHeight,
+    setLegacyHeight,
+    conversionNotes,
+    setConversionNotes,
+    clipboardRequest,
+    doImport,
+    pasteCode,
+    importFile,
+    aliasChoices,
+    chooseAlias,
   };
 }

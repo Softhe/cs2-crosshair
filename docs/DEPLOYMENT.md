@@ -18,7 +18,11 @@ After deployment, open the homepage and verify an edited code, a config download
 | `/custom` | Normalize to `/`, preserving query and hash |
 | Other paths | Client not-found view |
 
-On Vercel, every non-`/api` path is rewritten to `index.html` with HTTP 200, so legacy path links work. Unknown paths show the client's not-found view. Use query links for new shares.
+On Vercel, every path except `/api` and `/assets/` is rewritten to `index.html` with HTTP 200, so legacy path links work. A missing file under `/assets/`, such as one from an older deployment, answers 404. Unknown paths show the client's not-found view. Use query links for new shares.
+
+## Self-hosting behind a reverse proxy
+
+The proxy must forward the browser's original `Host` header (nginx: `proxy_set_header Host $host;`), and `PUBLIC_ORIGIN` must be the public HTTPS origin. Steam sign-in moves requests for any other host name to `PUBLIC_ORIGIN`, because the sign-in cookie belongs to one host. A proxy that sends its own upstream name instead makes that redirect loop. Also set `TRUST_PROXY=1`, and only if the proxy overwrites `X-Forwarded-For`.
 
 ## Security headers
 

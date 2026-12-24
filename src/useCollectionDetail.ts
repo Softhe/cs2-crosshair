@@ -16,5 +16,5 @@ export function useCollectionDetail() {
     });
     heading.focus({ preventScroll: true });
   }, [reveal]);
-  return { detailHeading, revealDetail: () => setReveal(n => n + 1) };
+  return { detailHeading, revealDetail: () => setReveal((n) => n + 1) };
 }
