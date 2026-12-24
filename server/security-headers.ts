@@ -24,3 +24,6 @@ export const securityHeaders: Readonly<Record<string, string>> = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
   'Strict-Transport-Security': 'max-age=63072000',
 };
+
+/** Built files carry a hash of their contents in their name, so a copy never goes out of date. */
+export const hashedAssetCache = 'public, max-age=31536000, immutable';

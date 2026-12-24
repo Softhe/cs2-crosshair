@@ -4,9 +4,9 @@ import { createReadStream, statSync, type Stats } from 'node:fs';
 import { pipeline } from 'node:stream';
 import { resolve, sep, extname } from 'node:path';
 import type { Store } from './store.js';
-import { validateSettings } from '../src/model.js';
+import { cleanName, validateSettings } from '../src/model.js';
 import { validatePreferences } from '../src/preferences.js';
-import { securityHeaders } from './security-headers.js';
+import { hashedAssetCache, securityHeaders } from './security-headers.js';
 
 const provider = 'https://steamcommunity.com/openid/login';
 const namespace = 'http://specs.openid.net/auth/2.0';
@@ -25,6 +25,16 @@ const SIGN_IN_RETURNS = new Set(['/?view=library', '/?view=pros']);
 const signInReturn = (value: string | null) => (value && SIGN_IN_RETURNS.has(value) ? value : '/');
 /** A storage failure: the request was fine, the service is not. Answered with 503 so clients retry. */
 class StoreUnavailable extends Error {}
+/** The request itself is wrong: answered with 400. Any other error is a fault here, logged and answered with 500. */
+class InputError extends Error {}
+/** Run a check whose failure is the client's. */
+function checked<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (cause) {
+    throw new InputError('Invalid request.', { cause });
+  }
+}
 // Methods are looked up per call, so a store swapped or patched after creation is still guarded.
 function guarded(store: Store): Store {
   return new Proxy(store, {
@@ -139,12 +149,12 @@ export function createHandler(options: Options = {}) {
     res.end(JSON.stringify(value));
   }
   async function body(req: IncomingMessage) {
-    if (!req.headers['content-type']?.startsWith('application/json')) throw Error('Expected JSON.');
+    if (!req.headers['content-type']?.startsWith('application/json')) throw new InputError('Expected JSON.');
     const parsed = (req as IncomingMessage & { body?: unknown }).body;
     if (parsed !== undefined) {
       const text = typeof parsed === 'string' ? parsed : JSON.stringify(parsed);
-      if (!text || Buffer.byteLength(text) > 200000) throw Error('Request is too large.');
-      return JSON.parse(text);
+      if (!text || Buffer.byteLength(text) > 200000) throw new InputError('Request is too large.');
+      return checked(() => JSON.parse(text));
     }
     // Collect raw bytes: concatenating chunks as strings splits multi-byte UTF-8 characters at chunk boundaries.
     const chunks: Buffer[] = [];
@@ -152,21 +162,23 @@ export function createHandler(options: Options = {}) {
     for await (const chunk of req) {
       const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       size += data.length;
-      if (size > 200000) throw Error('Request is too large.');
+      if (size > 200000) throw new InputError('Request is too large.');
       chunks.push(data);
     }
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return checked(() => JSON.parse(Buffer.concat(chunks).toString('utf8')));
   }
   const handler = async (req: IncomingMessage, res: ServerResponse) => {
     try {
-      const url = new URL(req.url ?? '/', origin),
+      const url = checked(() => new URL(req.url ?? '/', origin)),
         path = url.pathname;
       if (path.startsWith('/api/')) {
         res.setHeader('Cache-Control', 'no-store');
         const t = now();
         const db = await storage();
-        // Expiry cleanup is housekeeping: its failure must not fail the user's request.
-        if (t - lastCleanup > 5 * 60 * 1000) {
+        // Expiry cleanup is housekeeping: its failure must not fail the user's request, and a visitor without an
+        // account should not wait for the database at all.
+        const account = !!cookies(req).delli_session || path.startsWith('/api/auth/');
+        if (account && t - lastCleanup > 5 * 60 * 1000) {
           lastCleanup = t;
           try {
             await db.cleanup(t);
@@ -228,28 +240,28 @@ export function createHandler(options: Options = {}) {
             stateCookie = cookies(req).delli_auth_state ?? '',
             destination = signInReturn(params.get('returnTo'));
           if (params.getAll('returnTo').length !== 1 || params.get('returnTo') !== destination)
-            throw Error('Invalid sign-in destination.');
+            throw new InputError('Invalid sign-in destination.');
           if (!/^[a-f0-9]{64}$/.test(state) || !equal(state, stateCookie))
-            throw Error('Invalid sign-in state.');
+            throw new InputError('Invalid sign-in state.');
           const stored = await db.consumeState(hash(state + '\n' + destination), now());
-          if (!stored) throw Error('Expired or reused sign-in state.');
+          if (!stored) throw new InputError('Expired or reused sign-in state.');
           const get = (key: string) => {
             if (params.getAll('openid.' + key).length !== 1)
-              throw Error('Missing or duplicated OpenID parameter.');
+              throw new InputError('Missing or duplicated OpenID parameter.');
             return params.get('openid.' + key)!;
           };
           if (get('ns') !== namespace || get('mode') !== 'id_res' || get('op_endpoint') !== provider)
-            throw Error('Invalid OpenID provider.');
+            throw new InputError('Invalid OpenID provider.');
           const identity = get('claimed_id');
           if (
             !/^https:\/\/steamcommunity\.com\/openid\/id\/[0-9]{17}$/.test(identity) ||
             get('identity') !== identity
           )
-            throw Error('Invalid Steam identity.');
+            throw new InputError('Invalid Steam identity.');
           const callback = new URL('/api/auth/steam/callback', origin);
           callback.searchParams.set('state', state);
           callback.searchParams.set('returnTo', destination);
-          if (get('return_to') !== callback.href) throw Error('Invalid return URL.');
+          if (get('return_to') !== callback.href) throw new InputError('Invalid return URL.');
           const signed = get('signed').split(',');
           for (const field of [
             'op_endpoint',
@@ -259,7 +271,7 @@ export function createHandler(options: Options = {}) {
             'response_nonce',
             'assoc_handle',
           ])
-            if (!signed.includes(field)) throw Error('Unsigned OpenID field.');
+            if (!signed.includes(field)) throw new InputError('Unsigned OpenID field.');
           get('sig');
           get('assoc_handle');
           const nonce = get('response_nonce'),
@@ -270,20 +282,24 @@ export function createHandler(options: Options = {}) {
             Math.abs(now() - timestamp) > 300000 ||
             (await db.hasNonce(nonce))
           )
-            throw Error('Expired or reused OpenID response.');
+            throw new InputError('Expired or reused OpenID response.');
           const verification = new URLSearchParams();
           for (const [key, value] of params) if (key.startsWith('openid.')) verification.append(key, value);
           verification.set('openid.mode', 'check_authentication');
-          const result = await requestFetch(provider, {
-            method: 'POST',
-            body: verification,
-            redirect: 'error',
-            signal: AbortSignal.timeout(10000),
-          });
-          const verified = await result.text();
-          if (!result.ok || !/^is_valid:true\r?$/m.test(verified))
-            throw Error('Steam could not verify sign-in.');
-          if (!(await db.addNonce(nonce, now() + 600000))) throw Error('Reused OpenID response.');
+          let verified = '';
+          try {
+            const result = await requestFetch(provider, {
+              method: 'POST',
+              body: verification,
+              redirect: 'error',
+              signal: AbortSignal.timeout(10000),
+            });
+            if (result.ok) verified = await result.text();
+          } catch (cause) {
+            throw new InputError('Steam could not be reached.', { cause });
+          }
+          if (!/^is_valid:true\r?$/m.test(verified)) throw new InputError('Steam could not verify sign-in.');
+          if (!(await db.addNonce(nonce, now() + 600000))) throw new InputError('Reused OpenID response.');
           const old = await session(req);
           if (old) await db.deleteSession(old.id);
           const id = token(),
@@ -363,12 +379,13 @@ export function createHandler(options: Options = {}) {
           }
           const input = await body(req);
           if (
+            !input ||
             !Number.isSafeInteger(input.revision) ||
             input.revision < 0 ||
             !Array.isArray(input.entries) ||
             input.entries.length > 50
           )
-            throw Error('Invalid library revision or favorite count.');
+            throw new InputError('Invalid library revision or favorite count.');
           const ids = new Set<string>();
           const entries = input.entries.map((item: Record<string, unknown>) => {
             if (
@@ -377,13 +394,17 @@ export function createHandler(options: Options = {}) {
               !/^[A-Za-z0-9_-]{1,80}$/.test(item.id) ||
               ids.has(item.id) ||
               typeof item.name !== 'string' ||
-              !item.name.trim() ||
+              !cleanName(item.name).trim() ||
               item.name.length > 80 ||
               (item.favorite !== undefined && item.favorite !== true)
             )
-              throw Error('Invalid favorite.');
+              throw new InputError('Invalid favorite.');
             ids.add(item.id);
-            return { id: item.id, name: item.name.trim(), settings: validateSettings(item.settings) };
+            return {
+              id: item.id,
+              name: cleanName(item.name).trim(),
+              settings: checked(() => validateSettings(item.settings)),
+            };
           });
           const updated = await db.save(s.owner, input.revision, entries);
           if (!updated) {
@@ -410,7 +431,7 @@ export function createHandler(options: Options = {}) {
             return;
           }
           const input = await body(req);
-          const preferences = validatePreferences(input?.preferences);
+          const preferences = checked(() => validatePreferences(input?.preferences));
           const expected = input?.revision;
           if (!Number.isSafeInteger(expected) || expected < 0 || expected >= Number.MAX_SAFE_INTEGER) {
             json(res, 400, { error: 'Invalid preference revision.' });
@@ -432,7 +453,7 @@ export function createHandler(options: Options = {}) {
         res.end();
         return;
       }
-      const decoded = decodeURIComponent(path);
+      const decoded = checked(() => decodeURIComponent(path));
       if (decoded.includes('\\') || decoded.includes('\0') || decoded.split('/').includes('..')) {
         res.writeHead(400);
         res.end();
@@ -464,6 +485,7 @@ export function createHandler(options: Options = {}) {
         '.js': 'text/javascript; charset=utf-8',
         '.css': 'text/css; charset=utf-8',
         '.json': 'application/json',
+        '.txt': 'text/plain; charset=utf-8',
         '.svg': 'image/svg+xml',
         '.png': 'image/png',
         '.webp': 'image/webp',
@@ -474,7 +496,12 @@ export function createHandler(options: Options = {}) {
       res.writeHead(200, {
         ...securityHeaders,
         'Content-Type': mime[extname(file)] ?? 'application/octet-stream',
-        'Cache-Control': extname(file) === '.html' ? 'no-cache' : 'public, max-age=3600',
+        'Cache-Control':
+          extname(file) === '.html'
+            ? 'no-cache'
+            : path.startsWith('/assets/')
+              ? hashedAssetCache
+              : 'public, max-age=3600',
         'Content-Length': stats.size,
       });
       // HEAD needs only the headers; GET streams so large map images are not read into memory per request.
@@ -514,7 +541,13 @@ export function createHandler(options: Options = {}) {
         );
         return;
       }
-      json(res, 400, { error: 'The request could not be completed. Check your input or try again.' });
+      if (error instanceof InputError) {
+        json(res, 400, { error: 'The request could not be completed. Check your input or try again.' });
+        return;
+      }
+      console.error('Request failed.', error);
+      if (res.headersSent) res.end();
+      else json(res, 500, { error: 'Something went wrong on the server. Try again shortly.' });
     }
   };
   handler.close = async () => {
