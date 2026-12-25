@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { styles, type Settings } from './model';
 import {
   motionEligible,
@@ -25,6 +25,7 @@ type Props = {
   decorative?: boolean;
   paused?: boolean;
   onStatus?: (status: RenderStatus) => void;
+  detailCanvas?: RefObject<HTMLCanvasElement | null>;
   onFrame?: (frame: RasterFrame) => void;
 };
 export function Preview({
@@ -37,6 +38,7 @@ export function Preview({
   fit = false,
   decorative = false,
   paused = false,
+  detailCanvas,
   onStatus,
   onFrame,
 }: Props) {
@@ -92,7 +94,7 @@ export function Preview({
     }
     let render: ReturnType<typeof createPreviewRenderer>;
     try {
-      render = createPreviewRenderer(canvas, context);
+      render = createPreviewRenderer(canvas, context, !!detailCanvas);
     } catch {
       setUnavailable(true);
       return;
@@ -253,24 +255,39 @@ export function Preview({
           drawScale = scale;
         if (p.fit && magnification >= 1)
           drawScale = baseScale * (magnification = Math.floor(magnification + 1e-6));
+        // Below native size, the map has its own fitted raster. The inset still
+        // needs native pixels, but only the part its 4× viewport can show.
+        const inset = detailCanvas?.current;
+        const detail =
+          magnification < 1 && inset
+            ? {
+                unit: baseScale * dpr,
+                width: Math.ceil((inset.clientWidth * dpr) / 4) + 2,
+                height: Math.ceil((inset.clientHeight * dpr) / 4) + 2,
+              }
+            : undefined;
         const status = {
-          ...render(geometry, p.settings, p.mode, drawScale, Math.max(1, magnification), p.stretch),
+          ...render(geometry, p.settings, p.mode, drawScale, Math.max(1, magnification), p.stretch, detail),
           magnification,
         };
         p.onFrame?.(status.frame);
+        // A hidden or collapsed canvas draws nothing, which says nothing about the settings.
+        const empty = status.empty && cw > 0 && ch > 0;
         if (
           !lastStatus ||
           lastStatus.clipped !== status.clipped ||
           lastStatus.scale !== status.scale ||
           lastStatus.sourceClipped !== status.sourceClipped ||
-          lastStatus.magnification !== status.magnification
+          lastStatus.magnification !== status.magnification ||
+          !!lastStatus.empty !== empty
         ) {
-          lastStatus = status;
+          lastStatus = { ...status, empty };
           p.onStatus?.({
             clipped: status.clipped,
             sourceClipped: status.sourceClipped,
             scale: status.scale,
             magnification: status.magnification,
+            empty,
           });
         }
         canvas!.dataset.clipped = String(status.clipped);
@@ -291,6 +308,7 @@ export function Preview({
     };
     const resize = new ResizeObserver(invalidateDraw);
     resize.observe(canvas);
+    if (detailCanvas?.current) resize.observe(detailCanvas.current);
     const intersection = new IntersectionObserver((entries) => {
       // Several changes can arrive together; the last one is current.
       visible = entries[entries.length - 1]!.isIntersecting;
@@ -309,7 +327,7 @@ export function Preview({
       document.removeEventListener('visibilitychange', schedule);
       invalidate.current = () => {};
     };
-  }, []);
+  }, [detailCanvas]);
   useEffect(() => {
     invalidate.current();
   }, [settingsKey, zoom, targetHeight, stretch[0], stretch[1], dynamic, mode, fit, paused]);

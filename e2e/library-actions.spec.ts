@@ -33,12 +33,14 @@ test('signed out, the library offers Steam sign-in that returns to the library',
 test('library actions use one name each: Edit opens the editor, Copy code copies', async ({
   page,
   context,
-}) => {
+}, info) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/?view=library');
   await expect(page.getByRole('button', { name: 'Load', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Preview Team green', exact: true }).click();
   const selected = page.getByRole('region', { name: 'Selected crosshair', exact: true });
+  if (info.project.name === 'mobile')
+    await expect(selected.getByRole('heading', { name: 'Team green' })).toBeFocused();
   await expect(selected.getByText('CS2 share code', { exact: true })).toBeVisible();
   await selected.getByRole('button', { name: 'Copy code', exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
