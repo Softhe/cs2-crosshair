@@ -1,0 +1,48 @@
+name: Refresh pro crosshairs
+
+on:
+  schedule:
+    - cron: '17 5 3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: pro-crosshairs
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsx scripts/update-pro-crosshairs.ts
+      # The updated date alone is not worth a review.
+      - id: changes
+        run: |
+          if git diff --unified=0 -- src/pro-crosshairs.json | grep -E '^[+-] ' | grep -vq '"updated"'; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changes.outputs.found == 'true'
+        run: npm test
+      # Actions may not open pull requests in this repository, and one opened by Actions would not run CI.
+      # The issue links to a prepared pull request instead.
+      - if: steps.changes.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="data/pro-crosshairs-$(date -u +%Y-%m-%d)-${GITHUB_RUN_ID}"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git add src/pro-crosshairs.json scripts/pro-crosshair-sources.json
+          git commit -m 'Refresh pro crosshairs'
+          git push origin "$branch"
+          gh issue create --title "Pro crosshairs refreshed ($(date -u +%Y-%m-%d))" \
+            --body "New data is on \`$branch\`. Review it and open the pull request: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?expand=1"

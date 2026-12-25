@@ -22,6 +22,8 @@ The September 30 format has a `CS` prefix followed by 44 base-57 digits, without
 
 The uint32 at bytes 18–21 contains split distance in bits 0–6, inner split alpha × 100 in bits 7–13, outer split alpha × 100 minus 30 in bits 14–20, split size ratio × 100 in bits 21–27, and use-crosshair-color-for-scope-dot in bit 28. Bits 29–31 are reserved. Unknown version/reserved fields are rejected to avoid silently losing new settings.
 
+The game's console accepts values its menu does not offer, such as a gap of -12, and exports them. The studio fits those into its own ranges (gap -10 to 128, thickness 0 to 32) and names every change in the import notice. A style or outline mode it does not know has no nearest value, so that code is refused.
+
 ## Game reference evidence
 
 The initial game export was `CSxkMfFVRUG6fRehdb2CvLNuajHopsuAQ5O38aVLPTTPHj`. Its payload was:

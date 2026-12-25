@@ -12,7 +12,7 @@ import {
   setAside,
 } from './library-recovery';
 import { newId } from './ids';
-import { migrateSettings, type Settings } from './model';
+import { cleanName, migrateSettings, type Settings } from './model';
 export type CloudEntry = { id: string; name: string; settings: Settings };
 export type Snapshot = { revision: number; entries: CloudEntry[] };
 export type Queue = { base: Snapshot; entries: CloudEntry[]; history: Saved[] };
@@ -95,12 +95,12 @@ export function validateSnapshot(value: unknown): Snapshot {
         !/^[A-Za-z0-9_-]{1,80}$/.test(e.id) ||
         ids.has(e.id) ||
         typeof e.name !== 'string' ||
-        !e.name.trim() ||
+        !cleanName(e.name).trim() ||
         e.name.length > 80
       )
         throw Error('Invalid cloud entry.');
       ids.add(e.id);
-      return { id: e.id, name: e.name, settings: migrateSettings(e.settings) };
+      return { id: e.id, name: cleanName(e.name), settings: migrateSettings(e.settings) };
     }),
   };
 }
@@ -126,7 +126,13 @@ export function mergeGuestFavorites(remote: CloudEntry[], guest: CloudEntry[]): 
 /** Same entries in the same order. */
 const unchanged = (a: CloudEntry[], b: CloudEntry[]) =>
   a.length === b.length && a.every((entry, i) => entry.id === b[i]!.id && equal(entry, b[i]));
-export function mergeConflict(base: CloudEntry[], local: CloudEntry[], remote: CloudEntry[]): CloudEntry[] {
+/** `copied` is told the name of each favorite both sides changed, which is therefore kept twice. */
+export function mergeConflict(
+  base: CloudEntry[],
+  local: CloudEntry[],
+  remote: CloudEntry[],
+  copied?: (name: string) => void,
+): CloudEntry[] {
   // With changes on one side only, take that side as it is, order included. Rebuilding the list in base order
   // would differ from what the server holds, so two devices would keep overwriting each other's order.
   if (unchanged(local, base) || unchanged(local, remote)) return remote;
@@ -146,11 +152,19 @@ export function mergeConflict(base: CloudEntry[], local: CloudEntry[], remote: C
     } else {
       if (theirs) out.push(theirs);
       if (ours) out.push({ ...ours, id: theirs ? newId() : ours.id });
+      if (ours && theirs) copied?.(ours.name);
     }
   }
   if (out.length > 50)
     throw Error('Conflicting changes exceed the favorite limit. Your pending library is retained.');
   return out;
+}
+/**
+ * The base to merge the server's list against. When it is the list this device last sent, that save arrived although
+ * its reply was lost, so edits made since are plain edits rather than a conflict with another device.
+ */
+export function mergeBase(base: CloudEntry[], sent: CloudEntry[] | null, remote: CloudEntry[]): CloudEntry[] {
+  return sent && unchanged(sent, remote) ? sent : base;
 }
 /** The server's 429 deadline per account, kept across reloads so a reload does not send before Retry-After. */
 const blockKey = (steamId: string) => 'sync-blocked.' + steamId;
@@ -299,8 +313,16 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
     rerun = useRef(false),
     retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     outages = useRef(0),
+    /** The list of the last save whose reply has not arrived. */
+    unconfirmed = useRef<{ id: string; entries: CloudEntry[] } | null>(null),
+    /** The next session check was started by a timer, not by the user or a focus change. */
+    autoRetry = useRef(false),
     /** Epoch ms before which the server refused more syncs (429 Retry-After). Every trigger honors it, not just the timer. */
     blockedUntil = useRef(0);
+  /** Favorites changed here and on another device at once, so both versions were kept. Until dismissed. */
+  const [conflictCopies, setConflictCopies] = useState<string[]>([]);
+  const copied = (name: string) =>
+    setConflictCopies((names) => (names.includes(name) ? names : [...names, name]));
   const publish = (q: Queue) => setAccountLibrary([...saved(q.entries), ...q.history]);
   function scheduleRetry(id: string, delayMs: number) {
     clearTimeout(retryTimer.current);
@@ -356,10 +378,21 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       if (disk)
         q = {
           base: disk.base,
-          entries: mergeConflict(q.base.entries, q.entries, disk.entries),
+          entries: mergeConflict(q.base.entries, q.entries, disk.entries, copied),
           history: disk.history,
         };
-      q = { ...q, entries: mergeConflict(q.base.entries, q.entries, remote.entries), base: remote };
+      const sent = unconfirmed.current?.id === id ? unconfirmed.current.entries : null;
+      q = {
+        ...q,
+        entries: mergeConflict(
+          mergeBase(q.base.entries, sent, remote.entries),
+          q.entries,
+          remote.entries,
+          copied,
+        ),
+        base: remote,
+      };
+      unconfirmed.current = null;
       persistQueue(id, q);
       queue.current = q;
       publish(q);
@@ -376,6 +409,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         if (attempt > 0) await sleep(300 * 2 ** (attempt - 1));
         setStatus('pending');
         const sent = q;
+        unconfirmed.current = { id, entries: sent.entries };
         const put = await fetchLibrary(
           '/api/library',
           {
@@ -386,6 +420,8 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
           },
           1,
         );
+        // Answered: whatever the status, the outcome is known. A 5xx or a lost reply never gets here.
+        unconfirmed.current = null;
         if (generation.current !== epoch || active.current !== id) return;
         if (put.status === 429) throw new SyncRateLimitError(retryAfterSeconds(put));
         if (!put.ok && put.status !== 409) throw Error('Library sync failed.');
@@ -395,7 +431,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         if (disk)
           current = {
             base: disk.base,
-            entries: mergeConflict(current.base.entries, current.entries, disk.entries),
+            entries: mergeConflict(current.base.entries, current.entries, disk.entries, copied),
             history: disk.history,
           };
         q = {
@@ -404,6 +440,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
             put.status === 409 ? sent.base.entries : sent.entries,
             current.entries,
             latest.entries,
+            copied,
           ),
           history: current.history,
         };
@@ -446,23 +483,49 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
   }
   useEffect(() => {
     const epoch = ++generation.current;
-    let disposed = false;
-    // Re-checks after focus keep a known-ready header instead of flashing a disabled spinner.
-    setSessionState((state) => (state === 'ready' ? state : 'checking'));
+    let disposed = false,
+      retry: ReturnType<typeof setTimeout> | undefined;
+    // Re-checks after focus keep a known-ready header instead of flashing a disabled spinner, and automatic
+    // retries keep saying that sign-in is unavailable.
+    const automatic = autoRetry.current;
+    autoRetry.current = false;
+    setSessionState((state) => (state === 'ready' || automatic ? state : 'checking'));
+    const unavailable = () => {
+      setStatus('local');
+      setAvailable(false);
+      setSessionState('unavailable');
+    };
+    /** An outage hides the account library of someone signed in, so ask again without waiting for them. */
+    const outage = (retryAfter = 0) => {
+      unavailable();
+      retry = setTimeout(
+        () => {
+          autoRetry.current = true;
+          setTick((t) => t + 1);
+        },
+        outageRetryMs(++outages.current, retryAfter),
+      );
+    };
     void (async () => {
+      let response: Response;
       try {
-        const response = await apiRequest('/api/session', { credentials: 'same-origin' });
+        response = await apiRequest('/api/session', { credentials: 'same-origin' });
+      } catch {
+        if (!disposed) outage();
+        return;
+      }
+      try {
         if (!response.ok) {
-          if (!disposed) {
-            setStatus('local');
-            setAvailable(false);
-            setSessionState('unavailable');
-          }
+          // Anything but a server failure (404 on a static host) will not change by asking again.
+          if (disposed) return;
+          if (response.status >= 500) outage(Number(response.headers.get('Retry-After')) || 0);
+          else unavailable();
           return;
         }
         const session = await response.json();
         if (disposed) return;
         if (!session || !('user' in session)) throw Error('Invalid session.');
+        outages.current = 0;
         setAvailable(true);
         setSessionState('ready');
         csrf.current = typeof session.csrfToken === 'string' ? session.csrfToken : '';
@@ -475,6 +538,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
           setAccountLibrary([]);
           setUser({ steamId: id });
           setDamagedQueue(null);
+          setConflictCopies([]);
           try {
             queue.current = restoreQueue(id) ?? {
               base: { revision: 0, entries: [] },
@@ -494,15 +558,12 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
           setStatus('local');
         }
       } catch {
-        if (!disposed) {
-          setStatus('local');
-          setAvailable(false);
-          setSessionState('unavailable');
-        }
+        if (!disposed) unavailable();
       }
     })();
     return () => {
       disposed = true;
+      clearTimeout(retry);
       generation.current++;
     };
   }, [tick]);
@@ -589,7 +650,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       if (disk) {
         q = {
           base: disk.base,
-          entries: mergeConflict(q.base.entries, q.entries, disk.entries),
+          entries: mergeConflict(q.base.entries, q.entries, disk.entries, copied),
           history: disk.history,
         };
       }
@@ -706,11 +767,12 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
     status,
     syncing,
     error: status === 'error' ? error : null,
-    canSync: available,
     available,
     library: user ? accountLibrary : guestLibrary,
     setLibrary,
     mergeGuest,
+    conflictCopies: user ? conflictCopies : [],
+    dismissConflicts: () => setConflictCopies([]),
     damagedQueue: user && damagedQueue?.steamId === user.steamId ? damagedQueue : null,
     recoverQueue,
     replaceGuest,

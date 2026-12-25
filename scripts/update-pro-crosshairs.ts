@@ -62,7 +62,10 @@ for (const row of rows) {
   if (!player || !sourceCode || seen.has(slug)) continue;
   let code: string;
   try {
-    code = encode(decode(sourceCode).settings);
+    const decoded = decode(sourceCode);
+    // A fitted value would list a crosshair the player does not use.
+    if (decoded.adjusted) throw Error('uses values outside the studio range');
+    code = encode(decoded.settings);
   } catch (error) {
     dropped.push(`${player}: ${(error as Error).message}`);
     continue;

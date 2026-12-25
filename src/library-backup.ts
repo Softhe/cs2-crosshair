@@ -1,4 +1,5 @@
 import { newId } from './ids';
+import { salvageLibrary } from './library-recovery';
 import { limitLibrary, settingsKey, validateLibrary, type Saved } from './storage';
 
 export const BACKUP_MAX_BYTES = 500000;
@@ -7,14 +8,49 @@ export function backupFile(library: Saved[]): string {
   return JSON.stringify({ version: 1, entries: library }, null, 2);
 }
 
-/** Validate a library backup file. Throws a message fit to show the user. */
-export function parseBackup(text: string): Saved[] {
-  const data = JSON.parse(text);
-  if (data.version !== 1) throw Error('Unsupported backup version.');
-  const entries = validateLibrary(data.entries);
-  if (entries.filter((i) => i.favorite).length > 50 || entries.filter((i) => !i.favorite).length > 20)
-    throw Error('Backup exceeds library limits.');
-  return entries;
+const items = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+/**
+ * The entries in a parsed file, or null when it is not one the studio writes. Besides backups, that is an original
+ * downloaded from the recovery panel: a device's library (a plain list) or an account's unsynced changes, whose
+ * favorites are stored without the fields that only matter locally.
+ */
+export function backupEntries(data: unknown): unknown[] | null {
+  if (Array.isArray(data)) return data;
+  if (!data || typeof data !== 'object') return null;
+  if ('version' in data && 'entries' in data) return Array.isArray(data.entries) ? data.entries : null;
+  if ('base' in data && 'entries' in data && 'history' in data)
+    return [
+      ...items(data.entries).map((entry) =>
+        entry && typeof entry === 'object' ? { ...entry, alias: '', favorite: true, date: '' } : entry,
+      ),
+      ...items(data.history),
+    ];
+  return null;
+}
+
+/**
+ * Read a library backup file. Entries that cannot be read are left out and counted, so one bad entry does not cost
+ * the rest. Throws a message fit to show the user when nothing can be used.
+ */
+export function parseBackup(text: string): { entries: Saved[]; unreadable: number } {
+  const data = JSON.parse(text) as unknown;
+  const stored = backupEntries(data);
+  if (!stored) throw Error('This file is not a library backup.');
+  if (!Array.isArray(data) && 'version' in (data as object) && (data as { version: unknown }).version !== 1)
+    throw Error('Unsupported backup version.');
+  const favorites = stored.filter((item) => (item as Saved | null)?.favorite === true).length;
+  if (favorites > 50 || stored.length - favorites > 20) throw Error('Backup exceeds library limits.');
+  const { entries } = salvageLibrary(stored);
+  if (stored.length && !entries.length) {
+    let reason = '';
+    try {
+      validateLibrary(stored);
+    } catch (error) {
+      if (error instanceof Error) reason = ' ' + error.message;
+    }
+    throw Error('No crosshair in this backup can be read.' + reason);
+  }
+  return { entries, unreadable: stored.length - entries.length };
 }
 
 export type BackupMerge = {
@@ -58,24 +94,26 @@ export function mergeBackupDetails(library: Saved[], entries: Saved[]): BackupMe
   };
 }
 
-export function mergeBackup(library: Saved[], entries: Saved[]): Saved[] {
-  return mergeBackupDetails(library, entries).library;
-}
-
 /** What a restore did, in words, and how to show it. */
-export function backupMergeMessage({ added, duplicates, overLimit }: BackupMerge): {
+export function backupMergeMessage(
+  { added, duplicates, overLimit }: BackupMerge,
+  unreadable = 0,
+): {
   text: string;
   tone: 'success' | 'warning' | 'info';
 } {
   const entries = (n: number) => `${n} ${n === 1 ? 'entry' : 'entries'}`;
-  if (!added && !overLimit)
+  const skipped = unreadable
+    ? ` ${entries(unreadable)} could not be read and ${unreadable === 1 ? 'was' : 'were'} skipped.`
+    : '';
+  if (!added && !overLimit && !unreadable)
     return { text: 'Everything in this backup is already in your library.', tone: 'info' };
   const parts = [`Backup merged: ${entries(added)} added`];
   if (duplicates) parts.push(`${duplicates} already saved`);
   if (overLimit)
     return {
-      text: `${parts.join(', ')}. ${entries(overLimit)} did not fit within the library limits (50 favorites, 20 recent). Remove some to make room, then restore again.`,
+      text: `${parts.join(', ')}. ${entries(overLimit)} did not fit within the library limits (50 favorites, 20 recent). Remove some to make room, then restore again.${skipped}`,
       tone: 'warning',
     };
-  return { text: parts.join(', ') + '.', tone: 'success' };
+  return { text: parts.join(', ') + '.' + skipped, tone: unreadable ? 'warning' : 'success' };
 }

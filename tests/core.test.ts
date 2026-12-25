@@ -1,19 +1,14 @@
+import type { Settings } from '../src/model';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { encode, decode, importCommands, importConfig, describeAdjustments } from '../src/codec';
-import {
-  defaults,
-  styles,
-  styleFields,
-  validateSettings,
-  commands,
-  cfg,
-  safeAlias,
-  autoexec,
-} from '../src/model';
+import { encode, decode, importConfig, describeAdjustments } from '../src/codec';
+import { downloadConfig } from '../src/config-export';
+import { defaults, styles, styleFields, validateSettings, commands, safeAlias, autoexec } from '../src/model';
 import { validateLibrary } from '../src/storage';
 import { simulatedSpread } from '../src/preview-motion';
 
+const importCommands = (text: string) => importConfig(text).settings;
+const cfg = (settings: Settings) => downloadConfig(settings, '');
 test('synthetic dynamic spread respects the configured range above 25 pixels', () => {
   for (const style of [0, 1, 7]) {
     assert.equal(simulatedSpread(style, 255, 1), 255);
@@ -249,13 +244,50 @@ test('September CSGO codes accept the version-3+ partial checksum and keep the g
   assert.equal(settings.cl_crosshair_gap, 4);
   assert.equal(settings.cl_crosshair_thickness, 2);
   assert.equal(settings.cl_crosshair_drawoutline, 1);
-  // The format stores gap unsigned (0-255): 254 is out of the editor's range, not -2.
+  // The format stores gap unsigned (0-255): 254 is above the editor's range, not -2, and is fitted to its top.
   b[7] = 254;
   b[0] = b.slice(1, 16).reduce((s, x) => s + x, 0) & 255;
-  assert.throws(() => decode(toCode(b)), /cl_crosshair_gap.*254/);
+  const fitted = decode(toCode(b));
+  assert.equal(fitted.settings.cl_crosshair_gap, 128);
+  assert.match(fitted.note!, /September CSGO code.*cl_crosshair_gap 254 → 128/);
   b[0]++;
   assert.throws(() => decode(toCode(b)), /checksum/);
 });
 test('config import treats cvar names case-insensitively like the game console', () => {
   assert.equal(importCommands('CL_CROSSHAIRSTYLE 4; Cl_Crosshair_Gap -2').cl_crosshair_gap, -2);
+});
+
+/** Re-encode a code after changing its raw bytes, as the game does for values set in the console. */
+function patched(change: (view: DataView) => void): string {
+  const alphabet = 'ABCDEFGHJKLMNOPQRSTUVWXYZabcdefhijkmnopqrstuvwxyz23456789';
+  let number = 0n;
+  for (const c of [...encode(defaults).slice(2)].reverse())
+    number = number * 57n + BigInt(alphabet.indexOf(c));
+  const bytes = new Uint8Array(32);
+  for (let i = 31; i >= 0; i--, number >>= 8n) bytes[i] = Number(number & 255n);
+  change(new DataView(bytes.buffer));
+  bytes[0] = bytes.slice(1).reduce((sum, b) => sum + b, 0) & 255;
+  for (const b of bytes) number = (number << 8n) | BigInt(b);
+  let code = 'CS';
+  for (let i = 0; i < 44; i++, number /= 57n) code += alphabet[Number(number % 57n)];
+  return code;
+}
+test('a game code outside the studio range is fitted and reported', () => {
+  const code = patched((view) => {
+    view.setInt16(14, -12, true);
+    view.setUint8(13, (view.getUint8(13) & 192) | 40);
+  });
+  const result = decode(code);
+  assert.deepEqual(
+    { ...result.settings },
+    { ...defaults, cl_crosshair_gap: -10, cl_crosshair_thickness: 32 },
+  );
+  assert.equal(
+    result.note,
+    'Crosshair imported. Adjusted to supported values: cl_crosshair_thickness 40 → 32; cl_crosshair_gap -12 → -10.',
+  );
+  assert.equal(decode('https://delli.cc/?code=' + code).note, result.note);
+  assert.equal(decode(encode(defaults)).note, undefined);
+  // No nearest value exists for a style the studio does not know.
+  assert.throws(() => decode(patched((view) => view.setUint8(4, 11))), /cl_crosshairstyle/);
 });

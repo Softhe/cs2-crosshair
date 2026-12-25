@@ -1,5 +1,6 @@
 // @ts-expect-error Vendored upstream JavaScript has no TypeScript declarations.
 import { cfgStatements } from './vendor/sicc/settings/statements.js';
+import { backupEntries } from './library-backup';
 import { defaults } from './model';
 
 /**
@@ -103,8 +104,9 @@ const DASHLESS_CSGO_CODE = /(?<![A-Za-z0-9-])[Cc][Ss][Gg][Oo][A-Za-z0-9]{25}(?![
 /** A web address carrying a crosshair: a code or settings parameter, or a code as the path. */
 // A bare host starts only at the start of a word: tried from every letter, the host part backtracks
 // quadratically, and a long run of letters (a large non-config file) would freeze the page.
+// Brackets end a link, so both halves of a Markdown [link](link) are found. Links made here encode them.
 const LINK =
-  /(?:https?:\/\/[^\s/?"'<>`]+|(?<![a-z0-9.-])(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?)[/?][^\s"'<>`]*/gi;
+  /(?:https?:\/\/[^\s/?"'<>`()[\]]+|(?<![a-z0-9.-])(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?)[/?][^\s"'<>`()[\]]*/gi;
 /** A code a line wrap broke apart: `CS…` fragments joined by line breaks (and the spaces around them). */
 const WRAPPED_CODE = /(?<![A-Za-z0-9])CS[A-Za-z0-9-]*(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9-]+)+/g;
 const WHOLE_CODE = /^(?:CS[A-Za-z0-9]{44}|CSGO(?:-[A-Za-z0-9]{5}){5})$/;
@@ -124,12 +126,11 @@ const carriesCrosshair = (link: string) =>
   /[?&](?:code|crosshair|settings)=/i.test(link) ||
   /^(?:https?:\/\/)?[^/?]+\/cs(?:go-|go[a-z0-9]{25}|[a-z0-9]{44})/i.test(link);
 
-/** Whether the text is a library backup file (`{"version":…,"entries":[…]}`). */
+/** Whether the text is a library backup file (`{"version":…,"entries":[…]}`) or a downloaded original of one. */
 function isBackup(text: string): boolean {
-  if (!text.startsWith('{')) return false;
+  if (!/^[{[]/.test(text)) return false;
   try {
-    const data = JSON.parse(text) as unknown;
-    return typeof data === 'object' && data !== null && 'entries' in data && 'version' in data;
+    return backupEntries(JSON.parse(text)) !== null;
   } catch {
     return false;
   }
@@ -167,11 +168,15 @@ export function detectImport(input: string): Detected {
   if (names.some((name) => LEGACY_ONLY_CVARS.has(name))) return { kind: 'legacy', text, aliases };
   if (names.length) return { kind: 'config', text, aliases };
 
-  const links = [...new Set((text.match(LINK) ?? []).filter(carriesCrosshair))];
+  const links = [
+    ...new Set(
+      (text.match(LINK) ?? []).filter(carriesCrosshair).map((link) => link.replace(/[.,;:!?]+$/, '')),
+    ),
+  ];
   if (links.length > 1)
     throw Error(`This text contains ${links.length} different crosshair links. Paste one at a time.`);
   if (links.length === 1) {
-    const link = links[0]!.replace(/[.,;:!?)\]]+$/, '');
+    const link = links[0]!;
     // A different code beside the link (a chat message offering two crosshairs) is a choice for the user.
     const inLink = new Set(codesIn(link));
     let outside = text;

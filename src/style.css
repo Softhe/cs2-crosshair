@@ -600,6 +600,12 @@ details p {
 .toast span {
   line-height: 1.6;
 }
+.toast-action {
+  flex-shrink: 0;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 
 /* Dialogs. */
 .modal {

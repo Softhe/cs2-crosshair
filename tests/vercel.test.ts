@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { deploymentOrigin } from '../api/[...path].ts';
-import { securityHeaders } from '../server/security-headers.ts';
+import { hashedAssetCache, securityHeaders } from '../server/security-headers.ts';
 
 test('deployment origin uses explicit configuration or the trusted Vercel deployment hostname', () => {
   assert.equal(
@@ -51,7 +51,11 @@ test('Vercel SPA fallback preserves code links and never captures account API ro
 
 test('Vercel serves the same security headers as the local server and vite preview', () => {
   const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
-  assert.equal(config.headers.length, 1);
+  assert.equal(config.headers.length, 2);
+  assert.deepEqual(config.headers[1], {
+    source: '/assets/(.*)',
+    headers: [{ key: 'Cache-Control', value: hashedAssetCache }],
+  });
   assert.equal(config.headers[0].source, '/(.*)');
   const deployed = Object.fromEntries(
     config.headers[0].headers.map((h: { key: string; value: string }) => [h.key, h.value]),

@@ -12,6 +12,7 @@ import {
   persistGuest,
   LibraryStorageError,
   syncErrorMessage,
+  mergeBase,
   mergeConflict,
   mergeGuestFavorites,
   persistQueue,
@@ -216,4 +217,28 @@ test('devices that changed nothing take the server order instead of rewriting it
   assert.deepEqual(mergeConflict(before, server, server), server);
   const reordered = [item('b'), item('a')];
   assert.deepEqual(mergeConflict(before, before, reordered), reordered);
+});
+
+test('edits made after a save whose reply was lost are not a conflict', () => {
+  const base = [item('a', 'A', 1)],
+    sent = [item('a', 'A', 2)],
+    local = [item('a', 'A', 3)];
+  assert.deepEqual(mergeConflict(mergeBase(base, sent, sent), local, sent), local);
+  // Another device's list is still merged against the common base.
+  const other = [item('a', 'A', 4)];
+  assert.equal(mergeConflict(mergeBase(base, sent, other), local, other).length, 2);
+});
+test('a favorite kept twice is reported once, by name', () => {
+  const names: string[] = [];
+  mergeConflict([item('a')], [item('a', 'Local', 9)], [item('a', 'Remote', 10)], (name) => names.push(name));
+  assert.deepEqual(names, ['Local']);
+  mergeConflict([item('a')], [item('a', 'Local')], [item('a')], (name) => names.push(name));
+  assert.equal(names.length, 1);
+});
+test('names lose control characters and split emoji, which the database cannot store', () => {
+  const read = (name: string) =>
+    validateSnapshot({ revision: 0, entries: [{ ...item('a'), name }] }).entries[0]!.name;
+  assert.equal(read('a\u0000b\ud83d'), 'ab');
+  assert.equal(read('ok 😀 漢字'), 'ok 😀 漢字');
+  assert.throws(() => read('\u0000'));
 });

@@ -1,15 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  backupFile,
-  backupMergeMessage,
-  mergeBackup,
-  mergeBackupDetails,
-  parseBackup,
-} from '../src/library-backup';
+import { backupFile, backupMergeMessage, mergeBackupDetails, parseBackup } from '../src/library-backup';
 import { defaults } from '../src/model';
 import type { Saved } from '../src/storage';
 
+const mergeBackup = (library: Saved[], entries: Saved[]) => mergeBackupDetails(library, entries).library;
 const entry = (id: string, favorite: boolean, gap: number, name = id): Saved => ({
   id,
   name,
@@ -21,7 +16,7 @@ const entry = (id: string, favorite: boolean, gap: number, name = id): Saved => 
 
 test('a backup round trips through the file format', () => {
   const library = [entry('a', true, 1), entry('b', false, 2)];
-  assert.deepEqual(parseBackup(backupFile(library)), library);
+  assert.deepEqual(parseBackup(backupFile(library)), { entries: library, unreadable: 0 });
 });
 
 test('parseBackup rejects other versions and oversized libraries', () => {
@@ -85,4 +80,35 @@ test('a restore reports what it added, skipped as duplicates and left out at the
     backupMergeMessage(mergeBackupDetails([entry('a', true, 1)], [entry('b', true, 1)])).tone,
     'info',
   );
+});
+
+test('one unreadable entry does not cost the rest of a backup', () => {
+  const bad = { ...entry('b', true, 2), settings: { ...defaults, cl_crosshair_gap: -12 } };
+  const parsed = parseBackup(JSON.stringify({ version: 1, entries: [entry('a', true, 1), bad] }));
+  assert.deepEqual(parsed, { entries: [entry('a', true, 1)], unreadable: 1 });
+  const report = backupMergeMessage(mergeBackupDetails([], parsed.entries), parsed.unreadable);
+  assert.equal(report.text, 'Backup merged: 1 entry added. 1 entry could not be read and was skipped.');
+  assert.equal(report.tone, 'warning');
+  assert.throws(() => parseBackup(JSON.stringify({ version: 1, entries: [bad] })), /No crosshair/);
+});
+
+test('originals downloaded from the recovery panel can be restored', () => {
+  assert.deepEqual(parseBackup(JSON.stringify([entry('a', true, 1), { broken: true }])), {
+    entries: [entry('a', true, 1)],
+    unreadable: 1,
+  });
+  const { id, name, settings } = entry('q', true, 3);
+  const queue = {
+    base: { revision: 1, entries: [] },
+    entries: [{ id, name, settings }],
+    history: [entry('h', false, 4)],
+  };
+  assert.deepEqual(
+    parseBackup(JSON.stringify(queue)).entries.map((item) => [item.id, item.favorite]),
+    [
+      ['q', true],
+      ['h', false],
+    ],
+  );
+  for (const text of ['null', '{}', '7']) assert.throws(() => parseBackup(text), /not a library backup/);
 });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { migrateSettings, type Settings } from './model';
 import { savedDraft } from './startup';
 import { read, settingsKey, write } from './storage';
@@ -27,28 +27,40 @@ function storedDrafts(): Settings[] {
  */
 export function usePreviousDraft(opened: Settings, linked: boolean) {
   /** The saved draft under an opened link, still in its own place: nothing was edited yet, or it could not be copied. */
-  const [covered, setCovered] = useState<Settings | null>(() => {
-    if (!linked || read<unknown>('draft', null) === null) return null;
+  const underLink = () => {
+    if (read<unknown>('draft', null) === null) return null;
     const draft = savedDraft();
     return same(draft, opened) ? null : draft;
-  });
+  };
+  const [covered, setCovered] = useState<Settings | null>(() => (linked ? underLink() : null));
   const [kept, setKept] = useState(storedDrafts);
   const [uncopied, setUncopied] = useState(false);
   const [replaced, setReplaced] = useState<Settings | null>(null);
+  const covering = covered !== null;
+  useEffect(() => {
+    if (!covering) return;
+    // The draft is still in its own place, where another tab may be working on it: follow it there.
+    const changed = (event: StorageEvent) => {
+      if (event.key === 'delli.v3.draft') setCovered(underLink());
+    };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, [covering]);
   const previous = covered ?? kept[kept.length - 1] ?? replaced;
   return {
     previous,
     /** Whether it stays across reloads, so it needs a way to be dismissed. */
     lasting: covered !== null || kept.length > 0,
     /** An opened link still covers the saved draft. */
-    covering: covered !== null,
+    covering,
     /** The covered draft could not be copied, so edits are not being saved. */
     uncopied,
     /** Call before saving over the draft. False when that would lose it: do not save then. */
     keep(): boolean {
       if (!covered) return true;
-      // Reread: another tab may have kept or restored drafts since.
-      const drafts = [...storedDrafts().filter((draft) => !same(draft, covered)), covered].slice(-MAX_KEPT);
+      // Reread: another tab may have edited the draft, or kept or restored others, since.
+      const latest = underLink() ?? covered;
+      const drafts = [...storedDrafts().filter((draft) => !same(draft, latest)), latest].slice(-MAX_KEPT);
       // No memory fallback: a copy that is gone after a reload does not make overwriting safe.
       const stored = write(KEY, drafts, false);
       setUncopied(!stored);
