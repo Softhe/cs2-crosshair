@@ -39,7 +39,7 @@ function expectAligned(blurred: Buffer, sharpMap: Buffer) {
 test('a blurred map fills the preview until the real one arrives, without moving', async ({ page }) => {
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route('**/maps/nuke.webp', async (route) => {
+  await page.route('**/maps/**/nuke.webp', async (route) => {
     await held;
     await route.continue();
   });
@@ -49,7 +49,7 @@ test('a blurred map fills the preview until the real one arrives, without moving
     page.locator('.map-preview > canvas').evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL());
   const expand = page.getByRole('button', { name: 'Expand preview' });
   if (await expand.isVisible()) await expand.click();
-  const requested = page.waitForRequest('**/maps/nuke.webp');
+  const requested = page.waitForRequest('**/maps/**/nuke.webp');
   await page.getByRole('button', { name: 'Next map' }).click();
   await requested;
   const inline = await picture(page),
@@ -58,6 +58,7 @@ test('a blurred map fills the preview until the real one arrives, without moving
   await expect(page.getByRole('button', { name: 'Exit fullscreen preview' })).toBeVisible();
   const fullscreen = await picture(page);
 
+  // Fullscreen needs more pixels than the small copy has, so the full file is the last to arrive.
   const arrived = page.waitForResponse('**/maps/nuke.webp');
   release();
   await (await arrived).finished();
@@ -76,11 +77,11 @@ test('the blurred map stays when the real one cannot be downloaded', async ({ pa
   // The real map, for comparison, then the same view with every map download cut off.
   await expect
     .poll(() =>
-      page.evaluate(() => performance.getEntriesByName(location.origin + '/maps/dust2.webp').length),
+      page.evaluate(() => performance.getEntriesByName(location.origin + '/maps/1440/dust2.webp').length),
     )
     .toBe(1);
   const real = await picture(page);
-  await page.route('**/maps/*.webp', (route) => route.abort('connectionreset'));
+  await page.route('**/maps/**', (route) => route.abort('connectionreset'));
   const failed = page.waitForEvent('requestfailed', (request) => request.url().includes('/maps/'));
   await page.reload();
   await failed;

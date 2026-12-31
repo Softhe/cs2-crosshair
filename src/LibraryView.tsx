@@ -3,6 +3,7 @@ import type { DamagedQueue, UpdateLibrary } from './library-sync';
 import { RecoveryPanels } from './components/RecoveryPanels';
 import { Bookmark, Copy, Download, Link, Pencil, Search, Star, Trash2, Upload } from 'lucide-react';
 import { useCollectionDetail } from './useCollectionDetail';
+import { CollectionMap } from './components/CollectionMap';
 import { Preview } from './Preview';
 import { SteamMark } from './SteamAccount';
 import { encode } from './codec';
@@ -452,9 +453,7 @@ export function LibraryView(p: Props) {
               <h2 ref={detailHeading} tabIndex={-1}>
                 {selected.name}
               </h2>
-              <div className="collection-map">
-                <Preview settings={selected.settings} zoom={2} fit paused />
-              </div>
+              <CollectionMap settings={selected.settings} />
               <label className="field-label" htmlFor="selected-code">
                 CS2 share code
               </label>
