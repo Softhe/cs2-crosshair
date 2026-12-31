@@ -50,3 +50,70 @@ test('library actions use one name each: Edit opens the editor, Copy code copies
   await expect(page.getByRole('main', { name: 'Crosshair editor', exact: true })).toBeVisible();
   await expect(page.getByRole('spinbutton', { name: 'Length', exact: true })).toHaveValue('9');
 });
+
+// Runs animation frames by hand, so what each frame draws does not depend on the machine's speed.
+test('a full library first draws the rows in view, then the rest, all alike', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'delli.v3.library',
+      JSON.stringify(
+        Array.from({ length: 50 }, (_, i) => ({
+          id: `row-${i}`,
+          name: `Row ${i}`,
+          alias: '',
+          favorite: true,
+          date: '2026-11-01T00:00:00.000Z',
+          settings: { cl_crosshairstyle: 4, cl_crosshair_length: 9 },
+        })),
+      ),
+    );
+    const callbacks = new Map<number, FrameRequestCallback>();
+    let id = 0;
+    window.requestAnimationFrame = (callback) => (callbacks.set(++id, callback), id);
+    window.cancelAnimationFrame = (handle) => void callbacks.delete(handle);
+    (window as any).__tick = () => {
+      const due = [...callbacks.values()];
+      callbacks.clear();
+      for (const callback of due) callback(performance.now());
+    };
+    // Rows in view that are still blank, and all rows drawn so far.
+    (window as any).__rows = () => {
+      const rows = [...document.querySelectorAll<HTMLCanvasElement>('.library-item canvas')];
+      const drawn = rows.filter((row) => row.dataset.scale !== undefined);
+      const blank = rows.filter((row) => {
+        const { top, bottom } = row.getBoundingClientRect();
+        return bottom > 0 && top < innerHeight && !drawn.includes(row);
+      });
+      return { drawn: drawn.length, blank: blank.length };
+    };
+  });
+  const tick = () =>
+    page.evaluate(() => {
+      (window as any).__tick();
+      return (window as any).__rows() as { drawn: number; blank: number };
+    });
+  await page.goto('/?view=library');
+  await expect(page.locator('.library-item')).toHaveCount(50);
+
+  const first = await tick();
+  expect(first.blank).toBe(0);
+  // On a phone the list starts below the screen, so this can be none at all.
+  expect(first.drawn).toBeLessThan(25);
+
+  // Rows scrolled into view are drawn at once, ahead of the rows still waiting.
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForTimeout(200);
+  const scrolled = await tick();
+  expect(scrolled.blank).toBe(0);
+  expect(scrolled.drawn).toBeLessThan(50);
+
+  // Rows nobody scrolls to are drawn too, without any further event.
+  let last = scrolled;
+  for (let i = 0; i < 20 && last.drawn < 50; i++) last = await tick();
+  expect(last.drawn).toBe(50);
+  const pictures = await page
+    .locator('.library-item canvas')
+    .evaluateAll((rows) => rows.map((row) => (row as HTMLCanvasElement).toDataURL()));
+  expect(new Set(pictures).size).toBe(1);
+  expect(pictures[0]!.length).toBeGreaterThan(100);
+});

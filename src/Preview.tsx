@@ -22,6 +22,19 @@ export const sameValue = (a: unknown, b: unknown): boolean => {
     keys.every((key) => key in b && sameValue(a[key as keyof typeof a], b[key as keyof typeof b]))
   );
 };
+// Thumbnails outside the screen wait here for the frames after their list first painted, so opening a
+// long list only draws the rows in view. They are not left until scrolled to: that made scrolling jerky
+// and showed blank rows on a fast fling.
+const waiting = new Set<() => void>();
+let waitingFrame = 0;
+const drawWaiting = () => {
+  waitingFrame = 0;
+  for (const start of [...waiting].slice(0, 4)) {
+    waiting.delete(start);
+    start();
+  }
+  if (waiting.size) waitingFrame = requestAnimationFrame(drawWaiting);
+};
 type Props = {
   settings: Settings;
   zoom?: number;
@@ -111,6 +124,7 @@ export function Preview({
     let frame = 0,
       start: number | null = null,
       visible = true,
+      placed = !decorative,
       active = false;
     // Render guard without per-frame JSON.stringify: compares primitives plus the
     // geometry identity. Settled frames take that object from the caches below;
@@ -175,6 +189,18 @@ export function Preview({
     };
     function draw(time: number) {
       frame = 0;
+      if (!placed) {
+        placed = true;
+        const { top, bottom } = canvas!.getBoundingClientRect();
+        if (top > innerHeight || bottom < 0) {
+          visible = false;
+          waiting.add(schedule);
+          waitingFrame ||= requestAnimationFrame(drawWaiting);
+        }
+      }
+      // A row scrolled into view does not wait for its turn.
+      if (visible) waiting.delete(schedule);
+      else if (waiting.has(schedule)) return;
       const p = latest.current;
       const animate =
         p.dynamic &&
@@ -334,6 +360,7 @@ export function Preview({
     observeResolution();
     return () => {
       cancelAnimationFrame(frame);
+      waiting.delete(schedule);
       resize.disconnect();
       intersection.disconnect();
       resolution.removeEventListener('change', observeResolution);
@@ -341,7 +368,7 @@ export function Preview({
       document.removeEventListener('visibilitychange', schedule);
       invalidate.current = () => {};
     };
-  }, [detailCanvas]);
+  }, [detailCanvas, decorative]);
   useEffect(() => {
     invalidate.current();
   }, [settingsKey, zoom, targetHeight, stretch[0], stretch[1], dynamic, mode, fit, paused]);

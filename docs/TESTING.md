@@ -16,6 +16,8 @@ Unit tests exercise exact game fixtures, every representable share-code field va
 
 Motion tests run half an animation cycle on a fake 240 Hz clock and count draws, so a repeated picture that is drawn again fails regardless of machine speed.
 
+A full-library test runs animation frames by hand: the first frame may draw only the rows in view, rows scrolled to must not stay blank, and every row must end up with the same picture.
+
 Browser tests run at desktop and mobile viewport sizes. They cover all ten styles, visible fields, RGBA colors, negative gap input and slider synchronization, clipboard operations and fallback, named config downloads and file re-imports, full links, presets, undo, reset, themes, observer controls, map switching, zoom, and library actions.
 
 Canvas tests compare dot and outer-shape centers at 1×, 2×, 4×, and 8× with thicknesses 1 and 3. They protect the odd-thickness centering fix. UI tests assert that the sniper preview option is absent, and that the collapsed "Other CS2 settings" section edits the spectating, sniper rifle and grenade settings that links and configs carry.
