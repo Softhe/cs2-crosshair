@@ -267,6 +267,77 @@ test('static dynamic mode stops drawing and reduced motion holds the widest spre
   await expect.poll(async () => (await stats(page)).span).toBeGreaterThan(rest);
   await expect(page.locator('.map-preview > canvas')).toHaveAttribute('data-clipped', 'false');
 });
+// Runs animation frames by hand on a fake clock, so the counts do not depend on the machine's speed.
+for (const [name, settings] of [
+  ['Dynamic Cross', { cl_crosshairstyle: 0 }],
+  ['Dynamic Quadrant', { cl_crosshairstyle: 7 }],
+  ['Follow Recoil', { cl_crosshairstyle: 4, cl_crosshair_recoil: 1 }],
+] as const)
+  test(`motion draws each new picture once and skips repeats: ${name}`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const callbacks = new Map<number, FrameRequestCallback>();
+      let id = 0;
+      window.requestAnimationFrame = (callback) => (callbacks.set(++id, callback), id);
+      window.cancelAnimationFrame = (handle) => void callbacks.delete(handle);
+      (window as any).__tick = (time: number) => {
+        const due = [...callbacks.values()];
+        callbacks.clear();
+        for (const callback of due) callback(time);
+        return due.length;
+      };
+    });
+    await page.goto('/?settings=' + encodeURIComponent(JSON.stringify({ ...defaults, ...settings })));
+    await openPreviewOptions(page);
+    await page.getByRole('button', { name: 'Start Dynamic Preview' }).click();
+    await expect(page.getByRole('button', { name: 'Stop Dynamic Preview' })).toBeVisible();
+    // From rest to the peak, half of the 3.46 s cycle, at 240 Hz.
+    const result = await page.evaluate(async () => {
+      const canvas = document.querySelector<HTMLCanvasElement>('.map-preview > canvas')!;
+      const tick = (window as any).__tick as (time: number) => number;
+      const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+      let now = 1000;
+      // Start motion and let the notices and size observers it triggers finish first.
+      for (let i = 0; i < 20; i++) {
+        tick(now);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      let ticks = 0,
+        draws = 0,
+        pictures = 0,
+        frame = canvas.dataset.frame,
+        picture = canvas.toDataURL();
+      for (let i = 0; i < 415; i++) {
+        ticks += Math.min(1, tick((now += 1000 / 240)));
+        await settle();
+        const next = canvas.toDataURL();
+        if (canvas.dataset.frame !== frame) draws++;
+        if (next !== picture) pictures++;
+        frame = canvas.dataset.frame;
+        picture = next;
+      }
+      return { ticks, draws, pictures };
+    });
+    // The loop itself keeps running; only the drawing is skipped.
+    expect(result.ticks).toBe(415);
+    expect(result.pictures).toBeGreaterThan(10);
+    // A few extra draws are allowed for a notice or resize that arrives during motion.
+    expect(result.draws).toBeGreaterThanOrEqual(result.pictures);
+    expect(result.draws).toBeLessThanOrEqual(result.pictures + 8);
+  });
+test('a color change during motion is drawn on the next frame', async ({ page }) => {
+  await page.addInitScript(() => {
+    // Freeze the animation clock: from the second frame on, the geometry never changes.
+    const raf = requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) => raf(() => callback(100000));
+  });
+  await load(page, { cl_crosshairstyle: 0, cl_crosshaircolor_a: 255, cl_crosshair_drawoutline: 0 });
+  await openPreviewOptions(page);
+  await page.getByRole('button', { name: 'Start Dynamic Preview' }).click();
+  await expect.poll(async () => (await stats(page)).max).toBe(255);
+  await page.getByRole('button', { name: 'Edit Color and Transparency' }).click();
+  await page.getByRole('slider', { name: 'Crosshair opacity' }).fill('100');
+  await expect.poll(async () => (await stats(page)).max).toBe(100);
+});
 test('canvas context failure provides an export-safe fallback', async ({ page }) => {
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext;

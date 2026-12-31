@@ -23,7 +23,7 @@ The site is a static React and TypeScript application built with Vite. The edito
 | `converter.ts`, `vendor/sicc/` | Legacy CS:GO conversion using vendored MIT code |
 | `config-export.ts` | Downloadable `.cfg` files with alias shortcuts |
 | `map-placeholders.json` | Tiny blurred copies of the preview maps, shown under each map while it downloads. Generated from `public/maps/` by `node scripts/optimize-maps.mjs`; run it after adding or replacing a map |
-| `Preview.tsx` | Canvas lifecycle, animated scheduling, and cached geometry/scale guards |
+| `Preview.tsx` | Canvas lifecycle, animated scheduling, and cached geometry/scale guards. Motion checks every display frame but draws only when the whole-unit geometry, the props or the canvas size changed |
 | `preview-geometry.ts` | Crosshair geometry, visual-settings extraction, and motion eligibility |
 | `preview-renderer.ts` | Analytic coverage rasterizer (pixel-snapped rects and outlines, supersampled curves), compositing, and fit scaling |
 | `preview-motion.ts` | Synthetic dynamic spread and its animation cap |
