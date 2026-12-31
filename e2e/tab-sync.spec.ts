@@ -19,7 +19,7 @@ async function mockAccount(context: BrowserContext) {
     user: account,
     calls: [] as string[],
     /** Answers a save instead of the server; undefined lets it through. */
-    onSave: null as (() => Promise<number | undefined>) | null,
+    onSave: null as ((sender: Page) => Promise<number | undefined>) | null,
   };
   await context.route('**/entrance.js*', (route) =>
     route.fulfill({ contentType: 'text/javascript', body: '' }),
@@ -43,7 +43,7 @@ async function mockAccount(context: BrowserContext) {
       );
     }
     const body = request.postDataJSON() as { revision: number; entries: CloudEntry[] };
-    const status = await state.onSave?.();
+    const status = await state.onSave?.(request.frame().page());
     if (status) return send(status, {}, status === 429 ? { 'Retry-After': '2' } : {});
     if (request.headers()['x-csrf-token'] !== state.user) return send(403, {});
     if (body.revision !== state.revision)
@@ -129,8 +129,10 @@ test('another tab sends the edit when the syncing tab closes mid-save', async ({
   const save = gate();
   let sent = 0;
   // The first save never reaches the server: its tab dies while it is on the way.
-  state.onSave = async () => {
+  let owner: Page;
+  state.onSave = async (sender) => {
     if (sent++) return undefined;
+    owner = sender;
     await save.wait();
     return 503;
   };
@@ -138,9 +140,11 @@ test('another tab sends the edit when the syncing tab closes mid-save', async ({
   await save.arrived;
   await expect.poll(() => waiting(second!)).toBe(1);
   expect(saves()).toBe(1);
-  await first!.close();
+  // Either tab can acquire the Web Lock first, including the tab that did not edit.
+  const survivor = owner! === first ? second! : first!;
+  await owner!.close();
   await expect.poll(names, { timeout: 4000 }).toEqual(['Orphan', 'Two', 'Three']);
-  await expect(status(second!)).toHaveText('Synced');
+  await expect(status(survivor)).toHaveText('Synced');
   save.open();
 });
 
