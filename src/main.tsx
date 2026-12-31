@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowUpDown, Crosshair, Copy, Download } from 'lucide-react';
 import { studioStart, commands, safeAlias, type Settings } from './model';
@@ -18,6 +18,7 @@ import {
   type BackupMerge,
 } from './library-backup';
 import { LibraryView } from './LibraryView';
+import { DownloadError, prefetchPros, ProsTab } from './ProsTab';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { download, initial, message, savedDraft } from './startup';
 import { useUndo } from './useUndo';
@@ -44,14 +45,6 @@ import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-500.css';
 import '@fontsource/inter/latin-600.css';
 import '@fontsource/jetbrains-mono/latin-400.css';
-
-// The pro list carries ~1000 players' data; load it only when the tab opens.
-class DownloadError extends Error {}
-const ProsView = lazy(() =>
-  import('./ProsView').catch((cause: unknown) => {
-    throw new DownloadError('View could not be downloaded.', { cause });
-  }),
-);
 
 const viewFromUrl = (): View => {
   const view = new URLSearchParams(location.search).get('view');
@@ -167,6 +160,7 @@ function App() {
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+  useEffect(() => void prefetchPros(view === 'editor'), []);
 
   function change(key: string, value: number) {
     // Grouped by setting, so dragging a slider is one undo step rather than one per pixel.
@@ -682,23 +676,15 @@ function App() {
             </main>
           )}
         >
-          <Suspense
-            fallback={
-              <main className="collection-page" aria-busy="true">
-                <p className="section-note">Loading pro crosshairs…</p>
-              </main>
-            }
-          >
-            <ProsView
-              onCompare={compare}
-              onCopy={(text, label) => void copy(text, label)}
-              onCopyLink={(settings) => void copy(shareLinkFor(settings), 'Share link')}
-              onDownload={exportNamed}
-              onEdit={editNamed}
-              onSave={favorites.saveNamed}
-              savedKeys={savedKeys}
-            />
-          </Suspense>
+          <ProsTab
+            onCompare={compare}
+            onCopy={(text, label) => void copy(text, label)}
+            onCopyLink={(settings) => void copy(shareLinkFor(settings), 'Share link')}
+            onDownload={exportNamed}
+            onEdit={editNamed}
+            onSave={favorites.saveNamed}
+            savedKeys={savedKeys}
+          />
         </ErrorBoundary>
       )}
       <footer className="site-footer">

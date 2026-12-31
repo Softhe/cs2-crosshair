@@ -1,6 +1,7 @@
 import { Crosshair } from 'lucide-react';
 import type { useLibrarySync } from '../library-sync';
 import { SteamAccount } from '../SteamAccount';
+import { warmPros } from '../ProsTab';
 
 export type View = 'editor' | 'library' | 'pros';
 
@@ -55,6 +56,9 @@ export function Header({
           aria-label="Pro crosshairs"
           className={view === 'pros' ? 'active' : ''}
           aria-current={view === 'pros' ? 'page' : undefined}
+          // Covers a visitor who gets here before the idle prefetch, or whose data saver skips it.
+          onPointerEnter={warmPros}
+          onFocus={warmPros}
           onClick={() => setView('pros')}
         >
           Pros
