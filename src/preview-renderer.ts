@@ -93,10 +93,20 @@ function fillBand(
   const full = end - start >= TAU - 1e-9,
     reach = outer + 1,
     margin = 0.75;
-  const inside = (dx: number, dy: number) => {
+  // An arc of at most half a turn is the overlap of two half-planes, one per end ray (wider arcs are
+  // not, so they keep sampling). The signed distances from a pixel center to the two ray lines settle
+  // the angle of all its samples at once, except next to a line, which includes the origin.
+  // Samples are at most 0.531 from the center, so none can cross a line farther away than rayMargin.
+  const wedge = !full && end - start <= Math.PI,
+    rayMargin = 0.54,
+    startX = Math.cos(start),
+    startY = Math.sin(start),
+    endX = Math.cos(end),
+    endY = Math.sin(end);
+  const inside = (dx: number, dy: number, anyAngle: boolean) => {
     const d = dx * dx + dy * dy;
     if (d < inner * inner || d > outer * outer) return false;
-    if (full) return true;
+    if (anyAngle) return true;
     const angle = start + ((((Math.atan2(dy, dx) - start) % TAU) + TAU) % TAU);
     return angle <= end;
   };
@@ -122,13 +132,20 @@ function fillBand(
         col = Math.max(col, Math.floor(cx + hole) - 1);
         continue;
       }
+      let anyAngle = full;
+      if (wedge) {
+        const pastStart = startX * dy - startY * dx,
+          beforeEnd = endY * dx - endX * dy;
+        if (pastStart < -rayMargin || beforeEnd < -rayMargin) continue;
+        anyAngle = pastStart > rayMargin && beforeEnd > rayMargin;
+      }
       const distance = Math.hypot(dx, dy);
       if (distance < inner - margin || distance > outer + margin) continue;
       let coverage: number;
-      if (full && distance >= inner + margin && distance <= outer - margin) coverage = 1;
+      if (anyAngle && distance >= inner + margin && distance <= outer - margin) coverage = 1;
       else {
         let hits = 0;
-        for (const sy of SAMPLES) for (const sx of SAMPLES) if (inside(dx + sx, dy + sy)) hits++;
+        for (const sy of SAMPLES) for (const sx of SAMPLES) if (inside(dx + sx, dy + sy, anyAngle)) hits++;
         coverage = hits / 16;
       }
       const value = coverage * alpha,
