@@ -135,7 +135,7 @@ test('the Pros code is fetched ahead of the click, but only after the map image'
   const requests = chunkRequests(page);
   let sendMap = () => {};
   const mapHeld = new Promise<void>((resolve) => (sendMap = resolve));
-  await page.route('**/maps/*.webp', async (route) => {
+  await page.route('**/maps/**', async (route) => {
     await mapHeld;
     await route.continue();
   });
