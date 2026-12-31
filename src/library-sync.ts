@@ -15,7 +15,12 @@ import { newId } from './ids';
 import { cleanName, migrateSettings, type Settings } from './model';
 export type CloudEntry = { id: string; name: string; settings: Settings };
 export type Snapshot = { revision: number; entries: CloudEntry[] };
-export type Queue = { base: Snapshot; entries: CloudEntry[]; history: Saved[] };
+export type Queue = {
+  base: Snapshot;
+  entries: CloudEntry[];
+  history: Saved[];
+  versions?: Record<string, number>;
+};
 export type UpdateLibrary = (update: SetStateAction<Saved[]>) => boolean;
 export class LibraryStorageError extends Error {
   constructor(
@@ -200,6 +205,12 @@ export function restoreQueue(id: string): Queue | null {
     queue = {
       base: validateSnapshot(q!.base),
       entries: validateSnapshot({ revision: 0, entries: q!.entries }).entries,
+      ...(q!.versions &&
+      typeof q!.versions === 'object' &&
+      !Array.isArray(q!.versions) &&
+      Object.values(q!.versions).every((n) => Number.isSafeInteger(n) && n > 0)
+        ? { versions: q!.versions }
+        : {}),
       history: history.entries.filter((e) => !e.favorite),
     };
     if (history.lost && !setAside(key, raw)) throw Error('No copy.');
@@ -286,6 +297,103 @@ async function fetchLibrary(url: string, init: RequestInit = {}, retries = 3): P
   }
   throw new SyncUnavailableError(retryAfter);
 }
+/**
+ * How long to wait for another tab's sync before taking over from it: longer than one request may take, so a tab that
+ * is only slow keeps its turn, and one that is frozen or stuck cannot hold up the others.
+ */
+export const LOCK_WAIT_MS = API_TIMEOUT_MS + 3000;
+/**
+ * Waits for this account's turn to sync, so the tabs of one browser do not all send the same edit. Resolves to a
+ * function that ends the turn; the browser ends it for a tab that closes or crashes. This only saves requests: the
+ * server's revision check is what protects the data, so a tab goes ahead without a turn when it cannot get one.
+ */
+export async function syncTurn(steamId: string): Promise<() => void> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  if (!locks) return () => {};
+  const take = (options: LockOptions) =>
+    new Promise<() => void>((resolve, reject) => {
+      locks
+        .request('delli-sync.' + steamId, options, () => new Promise<void>((release) => resolve(release)))
+        // After the turn began this only says that another tab took it over.
+        .catch(reject);
+    });
+  const waiting = new AbortController();
+  const timer = setTimeout(() => waiting.abort(), LOCK_WAIT_MS);
+  try {
+    return await take({ signal: waiting.signal });
+  } catch {
+    return await take({ steal: true }).catch(() => () => {});
+  } finally {
+    clearTimeout(timer);
+  }
+}
+/** Nothing waits to be sent: the favorites are the ones the server last returned. */
+const settled = (q: Queue) => JSON.stringify(q.entries) === JSON.stringify(q.base.entries);
+/**
+ * Another tab finished syncing, so its stored result needs no request here. The revision must have moved on: without
+ * that, a queue with nothing to send can also be an edit that was undone while the server may already hold it.
+ */
+export function syncedElsewhere(before: Queue | null, incoming: Queue | null): boolean {
+  return !!before && !!incoming && incoming.base.revision > before.base.revision && settled(incoming);
+}
+// Local counters track each favorite independently, including deletions and deliberate
+// reversions. Only entries changed since the preceding local snapshot advance.
+export function localEdit(q: Queue, entries: CloudEntry[]): Queue {
+  const versions = new Map(Object.entries(q.versions ?? {}));
+  const before = new Map(q.entries.map((e) => [e.id, e])),
+    after = new Map(entries.map((e) => [e.id, e]));
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    if (!equal(before.get(id), after.get(id))) versions.set(id, (versions.get(id) ?? 0) + 1);
+  }
+  return { ...q, entries, versions: Object.fromEntries(versions) };
+}
+
+// Merge from the newer server snapshot. At equal counters the last stored edit
+// wins. Never replace a newer remote change with an old tab's settled copy.
+export function restoreOverwritten(mine: Queue, incoming: Queue): Queue {
+  if (mine.base.revision > incoming.base.revision) return restoreOverwritten(incoming, mine);
+  const same = mine.base.revision === incoming.base.revision;
+  if (same && (!mine.versions || !incoming.versions)) return incoming;
+
+  const before = new Map(mine.base.entries.map((e) => [e.id, e]));
+  const ours = new Map(mine.entries.map((e) => [e.id, e]));
+  const result = new Map(incoming.entries.map((e) => [e.id, e]));
+  const versions = new Map(Object.entries(incoming.versions ?? {}));
+  let changed = false;
+  for (const id of new Set([...before.keys(), ...ours.keys(), ...Object.keys(mine.versions ?? {})])) {
+    const old = before.get(id),
+      own = ours.get(id),
+      other = result.get(id);
+    const version = mine.versions?.[id] ?? 0;
+
+    if (same || (mine.versions && incoming.versions)) {
+      if (!(version > (versions.get(id) ?? 0))) continue;
+    } else if (equal(old, own) || !equal(old, other)) continue;
+    if (version) versions.set(id, version);
+    if (own) result.set(id, own);
+    else result.delete(id);
+    changed = true;
+  }
+  if (!changed) return incoming;
+  if (result.size > 50)
+    throw Error('Conflicting changes exceed the favorite limit. Your pending library is retained.');
+  return { ...incoming, entries: [...result.values()], versions: Object.fromEntries(versions) };
+}
+// A different tab can commit while a GET or PUT reply is in flight. Never
+// convert the older snapshot into a new local edit or move the base backwards.
+export function applyReply(
+  q: Queue,
+  reply: Snapshot,
+  base: CloudEntry[],
+  copied?: (name: string) => void,
+): Queue {
+  if (reply.revision < q.base.revision) return q;
+  return { ...localEdit(q, mergeConflict(base, q.entries, reply.entries, copied)), base: reply };
+}
+function reconcileDisk(q: Queue, disk: Queue, copied: (name: string) => void): Queue {
+  if (q.versions && disk.versions) return restoreOverwritten(q, disk);
+  return { ...disk, entries: mergeConflict(q.base.entries, q.entries, disk.entries, copied) };
+}
 export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<SetStateAction<Saved[]>>) {
   const [sessionState, setSessionState] = useState<'checking' | 'ready' | 'unavailable'>('checking');
   const [available, setAvailable] = useState(false),
@@ -311,6 +419,8 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
     generation = useRef(0),
     busy = useRef(false),
     rerun = useRef(false),
+    /** This tab has its turn to sync, so no other tab is sending. */
+    ownTurn = useRef(false),
     retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     outages = useRef(0),
     /** The list of the last save whose reply has not arrived. */
@@ -330,15 +440,17 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       if (active.current === id) void synchronize(id, generation.current);
     }, delayMs);
   }
+  /** The server's wait after a 429 is still running: keep the queue and the one scheduled retry. */
+  function paused(id: string, epoch: number): boolean {
+    const wait = Math.max(blockedUntil.current, storedBlock(id)) - Date.now();
+    if (wait <= 0) return false;
+    if (generation.current === epoch) fail(new SyncRateLimitError(Math.ceil(wait / 1000)));
+    scheduleRetry(id, wait);
+    return true;
+  }
   /** `sessionChecked`: the caller has just confirmed this account's session and CSRF token, so the pass skips that request. */
   async function synchronize(id: string, epoch: number, sessionChecked = false) {
-    const wait = Math.max(blockedUntil.current, storedBlock(id)) - Date.now();
-    if (wait > 0) {
-      // Focus, reconnect or an edit during the server's wait: keep the queue and the one scheduled retry.
-      if (generation.current === epoch) fail(new SyncRateLimitError(Math.ceil(wait / 1000)));
-      scheduleRetry(id, wait);
-      return false;
-    }
+    if (paused(id, epoch)) return false;
     // A request that arrives mid-sync (another tab's storage event, a retry) runs once the current pass ends instead of being dropped.
     if (busy.current) {
       rerun.current = true;
@@ -347,7 +459,41 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
     busy.current = true;
     rerun.current = false;
     setSyncing(true);
+    let endTurn: (() => void) | undefined;
+    /** False when there is nothing left to do here: another tab synced meanwhile, or was told to wait by the server. */
+    const takeTurn = async () => {
+      endTurn = await syncTurn(id);
+      ownTurn.current = !!navigator.locks;
+      return generation.current === epoch && active.current === id && !paused(id, epoch);
+    };
     try {
+      // Reading needs no turn, so opening or focusing a tab never waits for the others.
+      if (queue.current && !settled(queue.current)) {
+        const asked = Date.now();
+        if (!(await takeTurn())) return;
+        // Firefox can grant the lock before delivering the previous owner's storage event.
+        // Consume a completed save here only when it covers all of our edits.
+        const completed = restoreQueue(id);
+        if (
+          ownTurn.current &&
+          completed &&
+          syncedElsewhere(queue.current, completed) &&
+          restoreOverwritten(queue.current, completed) === completed &&
+          Date.now() - asked <= 100
+        ) {
+          queue.current = completed;
+          publish(completed);
+          clearTimeout(retryTimer.current);
+          outages.current = 0;
+          rerun.current = false;
+          unconfirmed.current = null;
+          setError(null);
+          setStatus('synced');
+          return true;
+        }
+        // Another tab may have switched accounts during a real wait, so an earlier session check no longer counts.
+        if (Date.now() - asked > 100) sessionChecked = false;
+      }
       if (!sessionChecked) {
         const sessionResponse = await fetchLibrary('/api/session', { credentials: 'same-origin' });
         if (!sessionResponse.ok) throw Error('Session unavailable.');
@@ -375,29 +521,15 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       if (generation.current !== epoch || active.current !== id) return;
       let q = queue.current ?? { base: remote, entries: remote.entries, history: [] };
       const disk = restoreQueue(id);
-      if (disk)
-        q = {
-          base: disk.base,
-          entries: mergeConflict(q.base.entries, q.entries, disk.entries, copied),
-          history: disk.history,
-        };
+      if (disk) q = reconcileDisk(q, disk, copied);
       const sent = unconfirmed.current?.id === id ? unconfirmed.current.entries : null;
-      q = {
-        ...q,
-        entries: mergeConflict(
-          mergeBase(q.base.entries, sent, remote.entries),
-          q.entries,
-          remote.entries,
-          copied,
-        ),
-        base: remote,
-      };
+      q = applyReply(q, remote, mergeBase(q.base.entries, sent, remote.entries), copied);
       unconfirmed.current = null;
       persistQueue(id, q);
       queue.current = q;
       publish(q);
       for (let attempt = 0; attempt < 3; attempt++) {
-        if (JSON.stringify(q.entries) === JSON.stringify(q.base.entries)) {
+        if (settled(q)) {
           clearTimeout(retryTimer.current);
           outages.current = 0;
           if (blockedUntil.current) storeBlock(id, 0);
@@ -408,6 +540,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         }
         if (attempt > 0) await sleep(300 * 2 ** (attempt - 1));
         setStatus('pending');
+        if (!endTurn && !(await takeTurn())) return;
         const sent = q;
         unconfirmed.current = { id, entries: sent.entries };
         const put = await fetchLibrary(
@@ -428,22 +561,14 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         const latest = validateSnapshot(await put.json());
         let current = queue.current!;
         const disk = restoreQueue(id);
-        if (disk)
-          current = {
-            base: disk.base,
-            entries: mergeConflict(current.base.entries, current.entries, disk.entries, copied),
-            history: disk.history,
-          };
-        q = {
-          base: latest,
-          entries: mergeConflict(
-            put.status === 409 ? sent.base.entries : sent.entries,
-            current.entries,
-            latest.entries,
-            copied,
-          ),
-          history: current.history,
-        };
+        if (disk) current = reconcileDisk(current, disk, copied);
+        // A browser may resend a save whose reply was lost.
+        q = applyReply(
+          current,
+          latest,
+          put.status === 409 ? mergeBase(sent.base.entries, sent.entries, latest.entries) : sent.entries,
+          copied,
+        );
         persistQueue(id, q);
         queue.current = q;
         publish(q);
@@ -470,6 +595,8 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
           rerun.current = false;
       }
     } finally {
+      endTurn?.();
+      ownTurn.current = false;
       busy.current = false;
       if (generation.current === epoch) setSyncing(false);
       if (rerun.current && active.current) {
@@ -589,16 +716,35 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       }
       if (active.current && event.key === 'delli.v3.' + queueKey(active.current)) {
         try {
-          const incoming = restoreQueue(active.current);
+          let incoming = restoreQueue(active.current);
+          if (queue.current && incoming) {
+            const restored = restoreOverwritten(queue.current, incoming);
+            if (restored !== incoming) persistQueue(active.current, restored);
+            incoming = restored;
+          }
           const historyOnly =
             incoming &&
             JSON.stringify(incoming.entries) === JSON.stringify(queue.current?.entries) &&
             incoming.base.revision === queue.current?.base.revision;
+          const finished = !!navigator.locks && syncedElsewhere(queue.current, incoming);
           queue.current = incoming;
           setDamagedQueue(null);
           if (queue.current) publish(queue.current);
           if (historyOnly) return;
-          generation.current++;
+          // An edit from another tab during this tab's turn is merged when the running save is answered, like one made
+          // here. Dropping that answer instead would make the save look like another device's edit.
+          if (finished || !ownTurn.current) generation.current++;
+          if (finished) {
+            // Also drops this tab's own turn in the queue, retry and unanswered save: the result covers them.
+            clearTimeout(retryTimer.current);
+            outages.current = 0;
+            rerun.current = false;
+            unconfirmed.current = null;
+            setError(null);
+            setSyncing(false);
+            setStatus('synced');
+            return;
+          }
           setStatus('pending');
           const id = active.current;
           const epoch = generation.current;
@@ -648,11 +794,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       let q = queue.current;
       const disk = restoreQueue(id);
       if (disk) {
-        q = {
-          base: disk.base,
-          entries: mergeConflict(q.base.entries, q.entries, disk.entries, copied),
-          history: disk.history,
-        };
+        q = reconcileDisk(q, disk, copied);
       }
       const previous = [...saved(q.entries), ...q.history];
       const next = typeof update === 'function' ? update(previous) : update;
@@ -661,8 +803,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       if (entries.length > 50)
         throw Error('Your library is at the 50 favorite limit. Remove a favorite first.');
       const updated = {
-        ...q,
-        entries,
+        ...localEdit(q, entries),
         history: next.filter((e) => !e.favorite).slice(0, 20),
       };
       persistQueue(id, updated);

@@ -30,7 +30,7 @@ The site is a static React and TypeScript application built with Vite. The edito
 | `display.ts` | Preview magnification mapping and the monitor-size estimate |
 | `storage.ts` | Local preferences and validated library entries |
 | `library-backup.ts` | Library backup export and validated merge on restore |
-| `library-sync.ts` | Steam library sync: offline queue, revisions, three-way merge, retries |
+| `library-sync.ts` | Steam library sync: offline queue, revisions, three-way merge, retries, one syncing tab at a time |
 | `preferences.ts`, `preference-sync.ts` | Account-synced preview preferences (validated on both client and server) |
 | `clipboard.ts` | Clipboard writes, readback when already permitted, and copy fallback |
 | `ids.ts` | Random entry ids |

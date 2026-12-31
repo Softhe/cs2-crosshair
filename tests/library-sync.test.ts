@@ -11,12 +11,18 @@ import {
   hasUnmergedGuestFavorites,
   persistGuest,
   LibraryStorageError,
+  LOCK_WAIT_MS,
   syncErrorMessage,
   mergeBase,
   mergeConflict,
   mergeGuestFavorites,
   persistQueue,
   queueKey,
+  applyReply,
+  localEdit,
+  restoreOverwritten,
+  syncedElsewhere,
+  syncTurn,
   validateSnapshot,
   type CloudEntry,
 } from '../src/library-sync';
@@ -241,4 +247,170 @@ test('names lose control characters and split emoji, which the database cannot s
   assert.equal(read('a\u0000b\ud83d'), 'ab');
   assert.equal(read('ok 😀 漢字'), 'ok 😀 漢字');
   assert.throws(() => read('\u0000'));
+});
+/** Runs with this as `navigator.locks`; undefined is a browser without Web Locks. */
+async function withLocks(locks: unknown, run: () => Promise<void>) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { locks }, configurable: true });
+  try {
+    await run();
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'navigator', original);
+    else delete (globalThis as { navigator?: unknown }).navigator;
+  }
+}
+test('tabs take turns to sync, and a tab without Web Locks or refused one goes ahead', async () => {
+  const held: string[] = [];
+  const working = {
+    request: async (name: string, _options: unknown, run: () => Promise<void>) => {
+      held.push(name);
+      await run();
+      held.pop();
+    },
+  };
+  await withLocks(working, async () => {
+    const end = await syncTurn(account);
+    assert.deepEqual(held, ['delli-sync.' + account]);
+    end();
+    await new Promise((resolve) => setTimeout(resolve));
+    assert.deepEqual(held, []);
+  });
+  await withLocks(undefined, async () => (await syncTurn(account))());
+  const refusing = { request: () => Promise.reject(Error('SecurityError')) };
+  await withLocks(refusing, async () => (await syncTurn(account))());
+});
+test('a tab stuck in its turn is taken over after the wait, not waited for again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const asked: LockOptions[] = [];
+  const stuck = {
+    request: (_name: string, options: LockOptions, run: () => Promise<void>) => {
+      asked.push(options);
+      if (options.steal) return run();
+      return new Promise((_, reject) =>
+        options.signal!.addEventListener('abort', () => reject(Error('AbortError'))),
+      );
+    },
+  };
+  await withLocks(stuck, async () => {
+    const turn = syncTurn(account);
+    t.mock.timers.tick(LOCK_WAIT_MS - 1);
+    assert.equal(asked.length, 1);
+    t.mock.timers.tick(1);
+    (await turn)();
+    assert.equal(asked[1]?.steal, true);
+  });
+});
+test('only a newer revision with nothing left to send counts as synced by another tab', () => {
+  const queue = (revision: number, base: CloudEntry[], entries: CloudEntry[]) => ({
+    base: { revision, entries: base },
+    entries,
+    history: [],
+  });
+  const before = queue(3, [item('a')], [item('a', 'edited')]);
+  assert.equal(syncedElsewhere(before, queue(4, [item('a', 'edited')], [item('a', 'edited')])), true);
+  assert.equal(syncedElsewhere(before, queue(4, [item('a')], [item('a', 'edited')])), false);
+  // The edit was undone while its save may be on the server, or the queue was reset by a recovery.
+  assert.equal(syncedElsewhere(before, queue(3, [item('a')], [item('a')])), false);
+  assert.equal(syncedElsewhere(before, queue(0, [], [])), false);
+  assert.equal(syncedElsewhere(null, queue(4, [], [])), false);
+  assert.equal(syncedElsewhere(before, null), false);
+});
+test('a sync result written over an unseen edit gets that edit back, and nothing else', () => {
+  const queue = (revision: number, base: CloudEntry[], entries: CloudEntry[]) => ({
+    base: { revision, entries: base },
+    entries,
+    history: [],
+  });
+  const base = [item('a'), item('b'), item('c')];
+  const mine = queue(3, base, [item('a', 'edited'), item('b'), item('new')]);
+  // The other tab only knew about its own edit of b.
+  const result = [item('a'), item('b', 'theirs'), item('c')];
+  const restored = restoreOverwritten(mine, queue(4, result, result));
+  assert.deepEqual(
+    restored.entries.map((e) => e.name),
+    ['edited', 'theirs', 'new'],
+  );
+  assert.deepEqual(restored.base, { revision: 4, entries: result });
+  // It saw the edit and settled it, or another device changed the same favorite.
+  for (const seen of [mine.entries, [item('a', 'remote'), item('b'), item('new'), item('copy', 'edited')]]) {
+    const incoming = queue(4, seen, seen);
+    assert.equal(restoreOverwritten(mine, incoming), incoming);
+  }
+  // Without a newer revision it is an edit made in the other tab, such as undoing this one.
+  const undone = queue(3, base, base);
+  assert.equal(restoreOverwritten(mine, undone), undone);
+});
+test('concurrent local writes preserve different edits but a later undo wins', () => {
+  const base = { revision: 3, entries: [item('a'), item('b')] };
+  const mine = { base, history: [], entries: [item('a', 'first'), item('b')], versions: { a: 1 } };
+  const other = { base, history: [], entries: [item('a'), item('b', 'second')], versions: { b: 1 } };
+  const combined = restoreOverwritten(mine, other);
+  assert.deepEqual(
+    combined.entries.map((e) => e.name),
+    ['first', 'second'],
+  );
+  const undo = { ...other, versions: { a: 2, b: 1 } };
+  assert.equal(restoreOverwritten(mine, undo), undo);
+});
+test('an unrelated edit cannot revive an undo, even after 129 changes or a stale write', () => {
+  const base = { revision: 3, entries: [item('a'), item('b')] };
+  const initial = { base, entries: base.entries, history: [] };
+  const edited = localEdit(initial, [item('a', 'first'), item('b')]);
+  const undone = localEdit(edited, base.entries);
+  let other = edited;
+  for (let n = 0; n < 129; n++) other = localEdit(other, [item('a', 'first'), item('b', String(n))]);
+  for (const [left, right] of [
+    [undone, other],
+    [other, undone],
+  ] as const) {
+    const merged = restoreOverwritten(left, right);
+    assert.deepEqual(
+      merged.entries.map((e) => e.name),
+      ['a', '128'],
+    );
+    assert.deepEqual(merged.versions, { a: 2, b: 129 });
+  }
+  const advanced = { ...undone, base: { ...base, revision: 4 } };
+  assert.deepEqual(
+    restoreOverwritten(advanced, other).entries.map((e) => e.name),
+    ['a', '128'],
+  );
+});
+test('concurrent deletion and addition survive and a second merge is stable', () => {
+  const base = { revision: 1, entries: [item('a'), item('b')] };
+  const q = { base, entries: base.entries, history: [] };
+  const del = localEdit(q, [item('b')]);
+  const add = localEdit(q, [...q.entries, item('c')]);
+  const merged = restoreOverwritten(del, add);
+  assert.deepEqual(
+    merged.entries.map((e) => e.name),
+    ['b', 'c'],
+  );
+  assert.equal(restoreOverwritten(del, merged), merged);
+});
+test('a late acknowledgement cannot revive an undo, and a distinct server edit advances its counter', () => {
+  const base = { revision: 3, entries: [item('a')] };
+  const edited = localEdit({ base, entries: base.entries, history: [] }, [item('a', 'sent')]);
+  const undo = localEdit(edited, base.entries);
+  const reply = { ...edited, base: { revision: 4, entries: edited.entries } };
+  for (const [a, b] of [
+    [undo, reply],
+    [reply, undo],
+  ] as const) {
+    const merged = restoreOverwritten(a, b);
+    assert.deepEqual(merged.entries, base.entries);
+    assert.equal(merged.base.revision, 4);
+  }
+  const remote = [item('a', 'remote')];
+  const changed = { ...localEdit(edited, remote), base: { revision: 4, entries: remote } };
+  assert.equal(restoreOverwritten(undo, changed), changed);
+});
+
+test('delayed GET and save responses cannot roll back an acknowledged edit or advance its counter', () => {
+  const old = { revision: 4, entries: [item('a')] };
+  const latest = { revision: 5, entries: [item('a', 'saved')] };
+  const q = { base: latest, entries: latest.entries, versions: { a: 1 }, history: [] };
+  for (const base of [old.entries, latest.entries]) assert.equal(applyReply(q, old, base), q);
+  const pending = localEdit(q, [item('a', 'pending')]);
+  assert.equal(applyReply(pending, old, old.entries), pending);
 });
