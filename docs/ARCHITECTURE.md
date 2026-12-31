@@ -24,7 +24,7 @@ The site is a static React and TypeScript application built with Vite. The edito
 | `config-export.ts` | Downloadable `.cfg` files with alias shortcuts |
 | `map-image.ts` | Picks the map file for the preview and the Library and Pros panels: the 1440 px copy (`public/maps/1440/`) when it has enough pixels, otherwise the full 2560 px file. The smaller copy stays underneath while the full file downloads, and a missing or broken copy falls back to the full file |
 | `map-placeholders.json` | Tiny blurred copies of the preview maps, shown under each map while it downloads. Generated from `public/maps/` by `node scripts/optimize-maps.mjs`, like the 1440 px copies; run it after adding or replacing a map |
-| `Preview.tsx` | Canvas lifecycle, animated scheduling, and cached geometry/scale guards |
+| `Preview.tsx` | Canvas lifecycle, animated scheduling, and cached geometry/scale guards. Motion checks every display frame but draws only when the whole-unit geometry, the props or the canvas size changed |
 | `preview-geometry.ts` | Crosshair geometry, visual-settings extraction, and motion eligibility |
 | `preview-renderer.ts` | Analytic coverage rasterizer (pixel-snapped rects and outlines, supersampled curves), compositing, and fit scaling |
 | `preview-motion.ts` | Synthetic dynamic spread and its animation cap |
