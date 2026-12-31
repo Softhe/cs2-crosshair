@@ -471,6 +471,26 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       if (queue.current && !settled(queue.current)) {
         const asked = Date.now();
         if (!(await takeTurn())) return;
+        // Firefox can grant the lock before delivering the previous owner's storage event.
+        // Consume a completed save here only when it covers all of our edits.
+        const completed = restoreQueue(id);
+        if (
+          ownTurn.current &&
+          completed &&
+          syncedElsewhere(queue.current, completed) &&
+          restoreOverwritten(queue.current, completed) === completed &&
+          Date.now() - asked <= 100
+        ) {
+          queue.current = completed;
+          publish(completed);
+          clearTimeout(retryTimer.current);
+          outages.current = 0;
+          rerun.current = false;
+          unconfirmed.current = null;
+          setError(null);
+          setStatus('synced');
+          return true;
+        }
         // Another tab may have switched accounts during a real wait, so an earlier session check no longer counts.
         if (Date.now() - asked > 100) sessionChecked = false;
       }
