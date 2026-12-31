@@ -18,6 +18,7 @@ import {
   mergeGuestFavorites,
   persistQueue,
   queueKey,
+  localEdit,
   restoreOverwritten,
   syncedElsewhere,
   syncTurn,
@@ -340,13 +341,49 @@ test('a sync result written over an unseen edit gets that edit back, and nothing
 });
 test('concurrent local writes preserve different edits but a later undo wins', () => {
   const base = { revision: 3, entries: [item('a'), item('b')] };
-  const mine = { base, history: [], entries: [item('a', 'first'), item('b')], writes: ['one'] };
-  const other = { base, history: [], entries: [item('a'), item('b', 'second')], writes: ['two'] };
+  const mine = { base, history: [], entries: [item('a', 'first'), item('b')], versions: { a: 1 } };
+  const other = { base, history: [], entries: [item('a'), item('b', 'second')], versions: { b: 1 } };
   const combined = restoreOverwritten(mine, other);
   assert.deepEqual(
     combined.entries.map((e) => e.name),
     ['first', 'second'],
   );
-  const undo = { ...other, writes: ['one', 'two', 'three'] };
+  const undo = { ...other, versions: { a: 2, b: 1 } };
   assert.equal(restoreOverwritten(mine, undo), undo);
+});
+test('an unrelated edit cannot revive an undo, even after 129 changes or a stale write', () => {
+  const base = { revision: 3, entries: [item('a'), item('b')] };
+  const initial = { base, entries: base.entries, history: [] };
+  const edited = localEdit(initial, [item('a', 'first'), item('b')]);
+  const undone = localEdit(edited, base.entries);
+  let other = edited;
+  for (let n = 0; n < 129; n++) other = localEdit(other, [item('a', 'first'), item('b', String(n))]);
+  for (const [left, right] of [
+    [undone, other],
+    [other, undone],
+  ] as const) {
+    const merged = restoreOverwritten(left, right);
+    assert.deepEqual(
+      merged.entries.map((e) => e.name),
+      ['a', '128'],
+    );
+    assert.deepEqual(merged.versions, { a: 2, b: 129 });
+  }
+  const advanced = { ...undone, base: { ...base, revision: 4 } };
+  assert.deepEqual(
+    restoreOverwritten(advanced, other).entries.map((e) => e.name),
+    ['a', '128'],
+  );
+});
+test('concurrent deletion and addition survive and a second merge is stable', () => {
+  const base = { revision: 1, entries: [item('a'), item('b')] };
+  const q = { base, entries: base.entries, history: [] };
+  const del = localEdit(q, [item('b')]);
+  const add = localEdit(q, [...q.entries, item('c')]);
+  const merged = restoreOverwritten(del, add);
+  assert.deepEqual(
+    merged.entries.map((e) => e.name),
+    ['b', 'c'],
+  );
+  assert.equal(restoreOverwritten(del, merged), merged);
 });

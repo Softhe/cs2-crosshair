@@ -312,3 +312,37 @@ test('switching accounts while a tab waits for its turn does not mix the librari
   expect(stored.entries.map((entry: CloudEntry) => entry.name)).toEqual(['Private', 'Two', 'Three']);
   expect(state.revision).toBe(before);
 });
+
+test('two tabs writing different edits from the same revision keep both before upload', async ({
+  context,
+}) => {
+  const { names } = await mockAccount(context);
+  const [writer, tab] = await openTabs(context, 2);
+  const before = await writer!.evaluate(
+    async ([key, lock]) => {
+      await new Promise<void>((resolve) => {
+        void navigator.locks.request(lock!, () => {
+          resolve();
+          return new Promise<void>(() => {});
+        });
+      });
+      return localStorage.getItem(key!)!;
+    },
+    [queue, 'delli-sync.' + account],
+  );
+  await rename(tab!, 'Two', 'Second edit');
+  // Simulate a competing write based on the snapshot read before the rename.
+  await writer!.evaluate(
+    ([key, raw]) => {
+      const stale = JSON.parse(raw!);
+      stale.entries[0].name = 'First edit';
+      stale.versions = { [stale.entries[0].id]: 1 };
+      localStorage.setItem(key!, JSON.stringify(stale));
+    },
+    [queue, before],
+  );
+  await shows(tab!, 'First edit');
+  await shows(tab!, 'Second edit');
+  await writer!.close();
+  await expect.poll(names).toEqual(['First edit', 'Second edit', 'Three']);
+});
