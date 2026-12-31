@@ -16,11 +16,13 @@ The site is a static React and TypeScript application built with Vite. The edito
 | `useUndo.ts` | Grouped undo history for crosshair edits |
 | `components/` | Header, toast, save panel, import bar, map preview, settings list, dialogs, export card, game-view options |
 | `LibraryView.tsx`, `SteamAccount.tsx`, `LegacyConverter.tsx` | Library view, Steam account menu, legacy converter panel |
-| `ProsView.tsx`, `pro-crosshairs.ts`, `pro-crosshairs.json` | Pro crosshairs tab (`?view=pros`, loaded on demand): search, role filter, paging, and the player list as CS2 share codes. Refresh the data with `npx tsx scripts/update-pro-crosshairs.ts`, which converts the source's old CSGO codes with the studio importer and keeps the originals in `scripts/pro-crosshair-sources.json` (checked by the tests, never shipped to the browser). A monthly workflow (`.github/workflows/pro-crosshairs.yml`) does this on a branch and opens an issue with a link to review it |
+| `ProsTab.tsx` | Loads the Pros view, which is a separate chunk: fetched after the map image, the intro and an idle moment, or when the pointer or focus reaches the tab. Data saver and 2G skip the idle fetch. A failed fetch is silent until the tab is opened, which tries again |
+| `ProsView.tsx`, `pro-crosshairs.ts`, `pro-crosshairs.json` | Pro crosshairs tab (`?view=pros`, loaded by `ProsTab.tsx`): search, role filter, paging, and the player list as CS2 share codes. Refresh the data with `npx tsx scripts/update-pro-crosshairs.ts`, which converts the source's old CSGO codes with the studio importer and keeps the originals in `scripts/pro-crosshair-sources.json` (checked by the tests, never shipped to the browser). A monthly workflow (`.github/workflows/pro-crosshairs.yml`) does this on a branch and opens an issue with a link to review it |
 | `model.ts` | Settings, validation, style visibility, presets, config commands, and aliases |
 | `codec.ts` | Current and legacy share-code decoding, encoding, and config parsing |
 | `converter.ts`, `vendor/sicc/` | Legacy CS:GO conversion using vendored MIT code |
 | `config-export.ts` | Downloadable `.cfg` files with alias shortcuts |
+| `map-placeholders.json` | Tiny blurred copies of the preview maps, shown under each map while it downloads. Generated from `public/maps/` by `node scripts/optimize-maps.mjs`; run it after adding or replacing a map |
 | `Preview.tsx` | Canvas lifecycle, animated scheduling, and cached geometry/scale guards. Motion checks every display frame but draws only when the whole-unit geometry, the props or the canvas size changed |
 | `preview-geometry.ts` | Crosshair geometry, visual-settings extraction, and motion eligibility |
 | `preview-renderer.ts` | Analytic coverage rasterizer (pixel-snapped rects and outlines, supersampled curves), compositing, and fit scaling |

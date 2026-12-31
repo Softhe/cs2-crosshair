@@ -151,6 +151,8 @@ test('a pro list that cannot be downloaded leaves the studio usable', async ({ p
   await page.getByRole('button', { name: 'Crosshair / Scopes', exact: true }).click();
   await expect(lengthField(page)).toBeVisible();
   await page.getByRole('button', { name: 'Pro crosshairs', exact: true }).click();
+  // Opening the tab again fetches again; let that fail too before the connection returns.
+  await expect(page.getByRole('alert')).toContainText('could not be loaded');
   await page.unroute('**/assets/ProsView-*.js');
   await page.getByRole('button', { name: 'Reload page', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Pro crosshairs', level: 1 })).toBeVisible();

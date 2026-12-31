@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaults } from '../src/model';
 import { ANIMATED_SPREAD_CAP } from '../src/preview-motion';
-import { motionEligible, previewGeometry, renderingSettings } from '../src/preview-geometry';
+import { motionEligible, previewGeometry, renderingSettings, type Geometry } from '../src/preview-geometry';
 import { sameValue } from '../src/Preview';
 import { composite, createCoverage, fitScale, presentationScale } from '../src/preview-renderer';
 test('classic dynamic geometry preserves half-gap steps and symmetric negative gap values', () => {
@@ -158,6 +158,65 @@ test('curved styles are mirror-symmetric around the raster center', () => {
           }
       assert.equal(mismatch, 0, `style ${style}, gap ${gap}, scale ${scale}`);
     }
+});
+// One arc drawn alone, with the exact center the rasterizer uses for this thickness and size.
+function arcCoverage(start: number, end: number, radius: number, thickness: number, size = 96) {
+  const reach = radius + thickness / 2;
+  const g: Geometry = {
+    shapes: [{ kind: 'arc', radius, start, end, thickness, alpha: 1 }],
+    bounds: [-reach, -reach, reach, reach],
+    offset: [0, 0],
+    outline: 0,
+  };
+  const phase = (Math.max(1, Math.round(thickness)) % 2) / 2;
+  return {
+    ...createCoverage()(g, thickness, 1, size, size, 1),
+    center: Math.round(size / 2 - phase) + phase,
+  };
+}
+test('quadrant arcs match direct evaluation of all 16 samples in every pixel', () => {
+  const offsets = [-0.375, -0.125, 0.125, 0.375],
+    turn = Math.PI * 2;
+  let edges = 0;
+  for (const width of [0.01, 0.4, 1, Math.PI / 2, 3.1, Math.PI, 3.2, 5])
+    for (const mid of [0, Math.PI / 4, 1.9, (5 * Math.PI) / 4, (7 * Math.PI) / 4])
+      for (const [radius, thickness] of [
+        [2, 5],
+        [2.3, 1],
+        [9, 2],
+        [20.4, 7],
+        [60, 12],
+      ] as const) {
+        const start = mid - width / 2,
+          end = mid + width / 2,
+          inner = Math.max(0, radius - thickness / 2),
+          outer = radius + thickness / 2,
+          c = arcCoverage(start, end, radius, thickness);
+        let mismatch = 0;
+        for (let y = 0; y < c.height; y++)
+          for (let x = 0; x < c.width; x++) {
+            let hits = 0;
+            for (const sy of offsets)
+              for (const sx of offsets) {
+                const dx = c.left + x + 0.5 - c.center + sx,
+                  dy = c.top + y + 0.5 - c.center + sy,
+                  d = dx * dx + dy * dy,
+                  angle = start + ((((Math.atan2(dy, dx) - start) % turn) + turn) % turn);
+                if (d >= inner * inner && d <= outer * outer && angle <= end) hits++;
+              }
+            if (hits > 0 && hits < 16) edges++;
+            if (c.fg[y * c.width + x] !== hits / 16) mismatch++;
+          }
+        assert.equal(mismatch, 0, `arc ${width} rad around ${mid}, radius ${radius}, thickness ${thickness}`);
+      }
+  assert.ok(edges > 1000, 'the arcs must exercise partially covered pixels');
+});
+test('quadrant arcs measure angles only along their two ends', (t) => {
+  const atan2 = t.mock.method(Math, 'atan2');
+  // About 1,500 covered pixels. Sampling the whole ring would take roughly 100,000 calls.
+  arcCoverage(0, Math.PI / 2, 40, 24);
+  assert.ok(atan2.mock.callCount() > 0);
+  assert.ok(atan2.mock.callCount() < 3000, `${atan2.mock.callCount()} atan2 calls`);
 });
 test('a one-pixel dot stays one opaque pixel and translucent overlaps keep their alpha', () => {
   const dot = raster({ cl_crosshairstyle: 6, cl_crosshair_thickness: 1, cl_crosshair_drawoutline: 0 }, 1);

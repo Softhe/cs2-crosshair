@@ -108,7 +108,11 @@ const DASHLESS_CSGO_CODE = /(?<![A-Za-z0-9-])[Cc][Ss][Gg][Oo][A-Za-z0-9]{25}(?![
 const LINK =
   /(?:https?:\/\/[^\s/?"'<>`()[\]]+|(?<![a-z0-9.-])(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?)[/?][^\s"'<>`()[\]]*/gi;
 /** A code a line wrap broke apart: `CS…` fragments joined by line breaks (and the spaces around them). */
-const WRAPPED_CODE = /(?<![A-Za-z0-9])CS[A-Za-z0-9-]*(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9-]+)+/g;
+// The line breaks are optional so that a run without any is consumed once: if it did not match, every later `CS` in
+// a long `CS-CS-CS…` would scan the rest again, which is quadratic. A whole code on one line is found before this.
+const WRAPPED_CODE = /(?<![A-Za-z0-9])CS[A-Za-z0-9-]*(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9-]+)*/g;
+/** Punctuation after a link. Tried only from the start of a run: from every character, WebKit takes quadratic time. */
+const TRAILING_PUNCTUATION = /(?<![.,;:!?])[.,;:!?]+$/;
 const WHOLE_CODE = /^(?:CS[A-Za-z0-9]{44}|CSGO(?:-[A-Za-z0-9]{5}){5})$/;
 /** A code with its prefix in upper case and, for an old code, its dashes. */
 export function normalizeCode(code: string): string {
@@ -170,7 +174,7 @@ export function detectImport(input: string): Detected {
 
   const links = [
     ...new Set(
-      (text.match(LINK) ?? []).filter(carriesCrosshair).map((link) => link.replace(/[.,;:!?]+$/, '')),
+      (text.match(LINK) ?? []).filter(carriesCrosshair).map((link) => link.replace(TRAILING_PUNCTUATION, '')),
     ),
   ];
   if (links.length > 1)
