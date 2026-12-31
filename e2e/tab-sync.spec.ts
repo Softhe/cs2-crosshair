@@ -262,6 +262,30 @@ test('an edit undone after a lost reply is not mistaken for a finished sync', as
   await expect(status(first!)).toHaveText('Synced');
 });
 
+test('a save the browser sends twice does not conflict with itself', async ({ context }) => {
+  const { state, names } = await mockAccount(context);
+  const [tab] = await openTabs(context, 1);
+  const save = gate();
+  let sent = 0;
+  // The first copy was stored but its reply was lost, so the second one meets a newer revision: its own.
+  state.onSave = async () => {
+    if (sent++) return undefined;
+    state.entries = state.entries.map((entry) =>
+      entry.name === 'One' ? { ...entry, name: 'Version one' } : entry,
+    );
+    state.revision++;
+    await save.wait();
+    return undefined;
+  };
+  await rename(tab!, 'One', 'Version one');
+  await save.arrived;
+  await rename(tab!, 'Version one', 'Version two');
+  save.open();
+  await expect.poll(names).toEqual(['Version two', 'Two', 'Three']);
+  await expect(status(tab!)).toHaveText('Synced');
+  expect(names()).toEqual(['Version two', 'Two', 'Three']);
+});
+
 test('switching accounts while a tab waits for its turn does not mix the libraries', async ({ context }) => {
   const { state } = await mockAccount(context);
   // Changes left from an earlier visit make the second tab wait right after its session check.

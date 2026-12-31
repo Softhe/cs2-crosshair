@@ -514,7 +514,8 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         q = {
           base: latest,
           entries: mergeConflict(
-            put.status === 409 ? sent.base.entries : sent.entries,
+            // A browser may resend a save whose reply was lost, and then this 409 is about its own first copy.
+            put.status === 409 ? mergeBase(sent.base.entries, sent.entries, latest.entries) : sent.entries,
             current.entries,
             latest.entries,
             copied,
