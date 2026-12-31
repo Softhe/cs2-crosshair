@@ -28,7 +28,8 @@ The tabs of one browser share the stored queue, and one tab at a time sends it. 
 - The browser releases the lock of a tab that closes or crashes, and the next waiting tab sends the queue. A tab that keeps the lock for 15 seconds, for example because it is frozen, loses it to the next one. After a failed save the lock is released, every waiting tab tries in turn, and each keeps its own retry.
 - A tab that had to wait checks the session again, because another tab may have switched accounts.
 - An edit made in another tab during a save is merged when the save is answered, like an edit made in the same tab.
-- Two tabs can write the stored queue in the same millisecond. If a sync result overwrote an edit it had not seen, the tab that knows the edit puts it back and sends it. Edits made in two tabs at that same instant can still overwrite each other.
+- The local queue records a counter per favorite ID. A change, deletion or undo advances that favorite's counter. Tabs reconcile these counters when reading storage, editing and processing server replies. Simultaneous changes to different favorites survive even if both tabs started with the same server revision. For simultaneous changes to the same favorite with equal counters, the stored value wins at the same revision and the newer server snapshot wins across revisions.
+- An acknowledgement leaves unchanged counters alone. A different value accepted from another device advances its counter. Counters stay in browser storage, including IDs for deleted favorites, and are never sent to the server. Older queues without counters remain readable. Recovery requires a tab that still has the unseen edit, and the 50-favorite limit still applies.
 - The lock only saves requests. The server's revision check protects the data, so without Web Locks every tab syncs by itself.
 
 ## Unreadable stored data

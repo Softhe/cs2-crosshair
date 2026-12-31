@@ -387,3 +387,20 @@ test('concurrent deletion and addition survive and a second merge is stable', ()
   );
   assert.equal(restoreOverwritten(del, merged), merged);
 });
+test('a late acknowledgement cannot revive an undo, and a distinct server edit advances its counter', () => {
+  const base = { revision: 3, entries: [item('a')] };
+  const edited = localEdit({ base, entries: base.entries, history: [] }, [item('a', 'sent')]);
+  const undo = localEdit(edited, base.entries);
+  const reply = { ...edited, base: { revision: 4, entries: edited.entries } };
+  for (const [a, b] of [
+    [undo, reply],
+    [reply, undo],
+  ] as const) {
+    const merged = restoreOverwritten(a, b);
+    assert.deepEqual(merged.entries, base.entries);
+    assert.equal(merged.base.revision, 4);
+  }
+  const remote = [item('a', 'remote')];
+  const changed = { ...localEdit(edited, remote), base: { revision: 4, entries: remote } };
+  assert.equal(restoreOverwritten(undo, changed), changed);
+});

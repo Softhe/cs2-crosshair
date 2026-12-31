@@ -354,7 +354,7 @@ export function restoreOverwritten(mine: Queue, incoming: Queue): Queue {
   if (mine.base.revision > incoming.base.revision) return restoreOverwritten(incoming, mine);
   const same = mine.base.revision === incoming.base.revision;
   if (same && (!mine.versions || !incoming.versions)) return incoming;
-  if (!same && settled(mine)) return incoming;
+
   const before = new Map(mine.base.entries.map((e) => [e.id, e]));
   const ours = new Map(mine.entries.map((e) => [e.id, e]));
   const result = new Map(incoming.entries.map((e) => [e.id, e]));
@@ -365,10 +365,10 @@ export function restoreOverwritten(mine: Queue, incoming: Queue): Queue {
       own = ours.get(id),
       other = result.get(id);
     const version = mine.versions?.[id] ?? 0;
-    if (!same && (equal(old, own) || !equal(old, other))) continue;
+
     if (same || (mine.versions && incoming.versions)) {
       if (!(version > (versions.get(id) ?? 0))) continue;
-    }
+    } else if (equal(old, own) || !equal(old, other)) continue;
     if (version) versions.set(id, version);
     if (own) result.set(id, own);
     else result.delete(id);
@@ -493,12 +493,9 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       if (disk) q = reconcileDisk(q, disk, copied);
       const sent = unconfirmed.current?.id === id ? unconfirmed.current.entries : null;
       q = {
-        ...q,
-        entries: mergeConflict(
-          mergeBase(q.base.entries, sent, remote.entries),
-          q.entries,
-          remote.entries,
-          copied,
+        ...localEdit(
+          q,
+          mergeConflict(mergeBase(q.base.entries, sent, remote.entries), q.entries, remote.entries, copied),
         ),
         base: remote,
       };
@@ -541,15 +538,17 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         const disk = restoreQueue(id);
         if (disk) current = reconcileDisk(current, disk, copied);
         q = {
-          ...current,
-          base: latest,
-          entries: mergeConflict(
-            // A browser may resend a save whose reply was lost, and then this 409 is about its own first copy.
-            put.status === 409 ? mergeBase(sent.base.entries, sent.entries, latest.entries) : sent.entries,
-            current.entries,
-            latest.entries,
-            copied,
+          ...localEdit(
+            current,
+            mergeConflict(
+              // A browser may resend a save whose reply was lost, and then this 409 is about its own first copy.
+              put.status === 409 ? mergeBase(sent.base.entries, sent.entries, latest.entries) : sent.entries,
+              current.entries,
+              latest.entries,
+              copied,
+            ),
           ),
+          base: latest,
         };
         persistQueue(id, q);
         queue.current = q;
