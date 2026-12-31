@@ -13,6 +13,15 @@ import { createPreviewRenderer, fitScale, type RenderStatus, type RasterFrame } 
 import { previewScale } from './display';
 import { ANIMATED_SPREAD_CAP } from './preview-motion';
 const unstretched: [number, number] = [1, 1];
+/** Deep value equality for plain data. It compares every field, so one added to Shape or Geometry later counts too. */
+export const sameValue = (a: unknown, b: unknown): boolean => {
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return a === b;
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => key in b && sameValue(a[key as keyof typeof a], b[key as keyof typeof b]))
+  );
+};
 type Props = {
   settings: Settings;
   zoom?: number;
@@ -103,10 +112,11 @@ export function Preview({
       start: number | null = null,
       visible = true,
       active = false;
-    // Render guard without per-frame JSON.stringify: animating frames always
-    // render (the phase advances every tick); settled frames compare primitives
-    // plus the cached geometry identity below.
+    // Render guard without per-frame JSON.stringify: compares primitives plus the
+    // geometry identity. Settled frames take that object from the caches below;
+    // animating frames keep the drawn one until its values change.
     let guard: {
+        props: typeof latest.current;
         mode: PreviewMode;
         scale: number;
         sx: number;
@@ -182,7 +192,7 @@ export function Preview({
       // preview gets the full configured spread as a still image instead.
       const elapsed = animate ? time - start! : 0,
         phaseNow = animate ? (1 - Math.cos(elapsed / 550)) / 2 : p.dynamic && reduced.matches ? 1 : 0;
-      const geometry = animate
+      let geometry = animate
         ? previewGeometry(p.visual, p.mode, phaseNow, elapsed, ANIMATED_SPREAD_CAP)
         : cachedGeometry(stillCache, p.visual, p.mode, phaseNow);
       // The running animation travels a capped distance, so fit and clipping follow that peak.
@@ -227,9 +237,13 @@ export function Preview({
         p.settings.cl_crosshairoutline_a,
         p.settings.cl_ironsight_usecrosshaircolor,
       ];
-      let dirty = animate || guard === null;
+      // Spread and recoil move in whole units, so most animation ticks repeat the picture on screen.
+      if (animate && guard && sameValue(guard.geometry, geometry)) geometry = guard.geometry;
+      let dirty = guard === null;
       if (!dirty && guard !== null)
         dirty =
+          // A tick can run after React rendered new props but before the effect below invalidates.
+          (animate && guard.props !== p) ||
           guard.mode !== p.mode ||
           guard.scale !== scale ||
           guard.sx !== sx ||
@@ -241,7 +255,7 @@ export function Preview({
           guard.ink.length !== ink.length ||
           guard.ink.some((v, i) => v !== ink[i]);
       if (dirty) {
-        guard = { mode: p.mode, scale, sx, sy, cw, ch, dpr, geometry, ink };
+        guard = { props: p, mode: p.mode, scale, sx, sy, cw, ch, dpr, geometry, ink };
         const baseScale = previewScale(
           1,
           p.targetHeight,

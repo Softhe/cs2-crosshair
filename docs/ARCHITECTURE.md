@@ -21,7 +21,7 @@ The site is a static React and TypeScript application built with Vite. The edito
 | `codec.ts` | Current and legacy share-code decoding, encoding, and config parsing |
 | `converter.ts`, `vendor/sicc/` | Legacy CS:GO conversion using vendored MIT code |
 | `config-export.ts` | Downloadable `.cfg` files with alias shortcuts |
-| `Preview.tsx` | Canvas lifecycle, animated scheduling, and cached geometry/scale guards |
+| `Preview.tsx` | Canvas lifecycle, animated scheduling, and cached geometry/scale guards. Motion checks every display frame but draws only when the whole-unit geometry, the props or the canvas size changed |
 | `preview-geometry.ts` | Crosshair geometry, visual-settings extraction, and motion eligibility |
 | `preview-renderer.ts` | Analytic coverage rasterizer (pixel-snapped rects and outlines, supersampled curves), compositing, and fit scaling |
 | `preview-motion.ts` | Synthetic dynamic spread and its animation cap |

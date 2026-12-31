@@ -14,6 +14,8 @@ Playwright starts the production preview on localhost. To use another port, set 
 
 Unit tests exercise exact game fixtures, every representable share-code field value, 3,000 deterministic setting combinations, 9,000 config imports with different separators, malformed payloads, validation, aliases, library backups, and dynamic spread.
 
+Motion tests run half an animation cycle on a fake 240 Hz clock and count draws, so a repeated picture that is drawn again fails regardless of machine speed.
+
 Browser tests run at desktop and mobile viewport sizes. They cover all ten styles, visible fields, RGBA colors, negative gap input and slider synchronization, clipboard operations and fallback, named config downloads and file re-imports, full links, presets, undo, reset, themes, observer controls, map switching, zoom, and library actions.
 
 Canvas tests compare dot and outer-shape centers at 1×, 2×, 4×, and 8× with thicknesses 1 and 3. They protect the odd-thickness centering fix. UI tests assert that the sniper preview option is absent, and that the collapsed "Other CS2 settings" section edits the spectating, sniper rifle and grenade settings that links and configs carry.

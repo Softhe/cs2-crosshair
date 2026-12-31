@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { defaults } from '../src/model';
 import { ANIMATED_SPREAD_CAP } from '../src/preview-motion';
 import { motionEligible, previewGeometry, renderingSettings } from '../src/preview-geometry';
+import { sameValue } from '../src/Preview';
 import { composite, createCoverage, fitScale, presentationScale } from '../src/preview-renderer';
 test('classic dynamic geometry preserves half-gap steps and symmetric negative gap values', () => {
   const arm = (gap: number) =>
@@ -202,4 +203,40 @@ test('dynamic preview travels a capped distance below the full spread limit', ()
     previewGeometry(low, 'crosshair', 1, 0, ANIMATED_SPREAD_CAP),
     previewGeometry(low, 'crosshair', 1),
   );
+});
+test('repeated motion geometry is recognized by value in every field', () => {
+  const at = (elapsed: number, extra = {}) =>
+    previewGeometry(
+      renderingSettings({ ...defaults, cl_crosshairstyle: 7, cl_crosshair_recoil: 1, ...extra }),
+      'crosshair',
+      (1 - Math.cos(elapsed / 550)) / 2,
+      elapsed,
+      ANIMATED_SPREAD_CAP,
+    );
+  assert.ok(sameValue(at(1000), at(1001)));
+  assert.ok(!sameValue(at(1000), at(1100)));
+  assert.ok(!sameValue(at(1000), at(1000, { cl_crosshair_drawoutline: 2 })));
+  // Changing any single field, at any depth, makes a different picture. So does a field only one side has.
+  const change = (value: unknown): unknown[] => {
+    if (typeof value === 'number') return [value + 1];
+    if (typeof value === 'string') return [value + '!'];
+    if (Array.isArray(value))
+      return [
+        value.slice(1),
+        ...value.flatMap((item, i) => change(item).map((next) => value.map((v, j) => (i === j ? next : v)))),
+      ];
+    return [
+      { ...(value as object), added: undefined },
+      ...Object.entries(value as object).flatMap(([key, item]) =>
+        change(item).map((next) => ({ ...(value as object), [key]: next })),
+      ),
+    ];
+  };
+  const geometry = at(1000),
+    changed = change(geometry);
+  assert.ok(changed.length > 40);
+  for (const other of changed) {
+    assert.ok(!sameValue(geometry, other));
+    assert.ok(!sameValue(other, geometry));
+  }
 });
