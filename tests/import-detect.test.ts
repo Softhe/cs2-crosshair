@@ -250,6 +250,34 @@ test('detection stays fast on a large file of one long word', () => {
   }
 });
 
+test('detection stays fast on long runs of code prefixes or punctuation', () => {
+  // Each took over 10 seconds in Node when the patterns were retried from every position in a run.
+  const link = 'https://delli.cc/?code=';
+  for (const [text, expected] of [
+    ['x ' + 'CS-'.repeat(66667), 'unknown'],
+    ['x\n' + 'CS-'.repeat(66667), 'unknown'],
+    [link + '.'.repeat(200000) + 'x', 'link'],
+  ] as const) {
+    const start = performance.now();
+    assert.equal(kind(text), expected);
+    const took = Math.round(performance.now() - start);
+    assert.ok(took < 2000, `${text.slice(0, 26)}… took ${took} ms`);
+  }
+});
+
+test('a wrapped code is found beside unwrapped fragments that start with CS', () => {
+  const wrapped = `${code.slice(0, 20)}\r\n  ${code.slice(20)}`;
+  assert.deepEqual(detectImport(`x CS-CS- CS2: ${wrapped}, CS`), { kind: 'code', text: code });
+  // A run is read from its first CS, so a code glued behind another fragment is still not one.
+  assert.equal(kind(`x CS-${wrapped}`), 'unknown');
+});
+
+test('only punctuation at the end of a link is trimmed', () => {
+  const link = `https://delli.cc/?code=${code}`;
+  assert.deepEqual(detectImport(`${link}?!...`), { kind: 'link', text: link });
+  assert.deepEqual(detectImport(`${link}..&a=b,;x.`), { kind: 'link', text: `${link}..&a=b,;x` });
+});
+
 test('an alias body with escaped quotes is read whole', () => {
   const [alias] = aliasCrosshairs('alias a "cl_crosshair_gap \\"-2\\"; cl_crosshair_length 3"');
   assert.equal(alias?.count, 2);
