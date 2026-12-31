@@ -338,3 +338,15 @@ test('a sync result written over an unseen edit gets that edit back, and nothing
   const undone = queue(3, base, base);
   assert.equal(restoreOverwritten(mine, undone), undone);
 });
+test('concurrent local writes preserve different edits but a later undo wins', () => {
+  const base = { revision: 3, entries: [item('a'), item('b')] };
+  const mine = { base, history: [], entries: [item('a', 'first'), item('b')], writes: ['one'] };
+  const other = { base, history: [], entries: [item('a'), item('b', 'second')], writes: ['two'] };
+  const combined = restoreOverwritten(mine, other);
+  assert.deepEqual(
+    combined.entries.map((e) => e.name),
+    ['first', 'second'],
+  );
+  const undo = { ...other, writes: ['one', 'two', 'three'] };
+  assert.equal(restoreOverwritten(mine, undo), undo);
+});

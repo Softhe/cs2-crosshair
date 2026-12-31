@@ -15,7 +15,7 @@ import { newId } from './ids';
 import { cleanName, migrateSettings, type Settings } from './model';
 export type CloudEntry = { id: string; name: string; settings: Settings };
 export type Snapshot = { revision: number; entries: CloudEntry[] };
-export type Queue = { base: Snapshot; entries: CloudEntry[]; history: Saved[] };
+export type Queue = { base: Snapshot; entries: CloudEntry[]; history: Saved[]; writes?: string[] };
 export type UpdateLibrary = (update: SetStateAction<Saved[]>) => boolean;
 export class LibraryStorageError extends Error {
   constructor(
@@ -200,6 +200,9 @@ export function restoreQueue(id: string): Queue | null {
     queue = {
       base: validateSnapshot(q!.base),
       entries: validateSnapshot({ revision: 0, entries: q!.entries }).entries,
+      ...(Array.isArray(q!.writes) && q!.writes.every((w) => typeof w === 'string')
+        ? { writes: q!.writes.slice(-128) }
+        : {}),
       history: history.entries.filter((e) => !e.favorite),
     };
     if (history.lost && !setAside(key, raw)) throw Error('No copy.');
@@ -331,7 +334,14 @@ export function syncedElsewhere(before: Queue | null, incoming: Queue | null): b
  * before, so an entry that is still the old one was edited here unseen. Anything else is the other tab's to decide.
  */
 export function restoreOverwritten(mine: Queue, incoming: Queue): Queue {
-  if (incoming.base.revision <= mine.base.revision || settled(mine)) return incoming;
+  if (incoming.base.revision < mine.base.revision || settled(mine)) return incoming;
+  // Same server revision: only restore edits the writer could not have seen.
+  // A descendant can deliberately revert an edit. Legacy queues have no ancestry.
+  if (
+    incoming.base.revision === mine.base.revision &&
+    (!incoming.writes || !mine.writes?.length || mine.writes.every((w) => incoming.writes!.includes(w)))
+  )
+    return incoming;
   const before = new Map(mine.base.entries.map((e) => [e.id, e])),
     ours = new Map(mine.entries.map((e) => [e.id, e])),
     theirs = new Set(incoming.entries.map((e) => e.id));
@@ -342,7 +352,13 @@ export function restoreOverwritten(mine: Queue, incoming: Queue): Queue {
     return own ? [equal(own, old) ? e : own] : [];
   });
   entries.push(...mine.entries.filter((e) => !before.has(e.id) && !theirs.has(e.id)));
-  return entries.length > 50 || unchanged(entries, incoming.entries) ? incoming : { ...incoming, entries };
+  return entries.length > 50 || unchanged(entries, incoming.entries)
+    ? incoming
+    : {
+        ...incoming,
+        entries,
+        writes: [...new Set([...(mine.writes ?? []), ...(incoming.writes ?? [])])].slice(-128),
+      };
 }
 export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<SetStateAction<Saved[]>>) {
   const [sessionState, setSessionState] = useState<'checking' | 'ready' | 'unavailable'>('checking');
@@ -453,7 +469,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       const disk = restoreQueue(id);
       if (disk)
         q = {
-          base: disk.base,
+          ...disk,
           entries: mergeConflict(q.base.entries, q.entries, disk.entries, copied),
           history: disk.history,
         };
@@ -507,11 +523,12 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         const disk = restoreQueue(id);
         if (disk)
           current = {
-            base: disk.base,
+            ...disk,
             entries: mergeConflict(current.base.entries, current.entries, disk.entries, copied),
             history: disk.history,
           };
         q = {
+          ...current,
           base: latest,
           entries: mergeConflict(
             // A browser may resend a save whose reply was lost, and then this 409 is about its own first copy.
@@ -672,10 +689,10 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
           let incoming = restoreQueue(active.current);
           // Only for the latest text: an older event may be followed by one that undoes the edit on purpose.
           if (
-            navigator.locks &&
             queue.current &&
             incoming &&
-            event.newValue === readRaw(queueKey(active.current))
+            (incoming.base.revision === queue.current.base.revision ||
+              (navigator.locks && event.newValue === readRaw(queueKey(active.current))))
           ) {
             const restored = restoreOverwritten(queue.current, incoming);
             if (restored !== incoming) persistQueue(active.current, restored);
@@ -754,7 +771,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       const disk = restoreQueue(id);
       if (disk) {
         q = {
-          base: disk.base,
+          ...disk,
           entries: mergeConflict(q.base.entries, q.entries, disk.entries, copied),
           history: disk.history,
         };
@@ -767,6 +784,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         throw Error('Your library is at the 50 favorite limit. Remove a favorite first.');
       const updated = {
         ...q,
+        writes: [...(settled(q) ? [] : (q.writes ?? [])), newId()].slice(-128),
         entries,
         history: next.filter((e) => !e.favorite).slice(0, 20),
       };
