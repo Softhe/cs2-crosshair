@@ -379,6 +379,17 @@ export function restoreOverwritten(mine: Queue, incoming: Queue): Queue {
     throw Error('Conflicting changes exceed the favorite limit. Your pending library is retained.');
   return { ...incoming, entries: [...result.values()], versions: Object.fromEntries(versions) };
 }
+// A different tab can commit while a GET or PUT reply is in flight. Never
+// convert the older snapshot into a new local edit or move the base backwards.
+export function applyReply(
+  q: Queue,
+  reply: Snapshot,
+  base: CloudEntry[],
+  copied?: (name: string) => void,
+): Queue {
+  if (reply.revision < q.base.revision) return q;
+  return { ...localEdit(q, mergeConflict(base, q.entries, reply.entries, copied)), base: reply };
+}
 function reconcileDisk(q: Queue, disk: Queue, copied: (name: string) => void): Queue {
   if (q.versions && disk.versions) return restoreOverwritten(q, disk);
   return { ...disk, entries: mergeConflict(q.base.entries, q.entries, disk.entries, copied) };
@@ -492,13 +503,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       const disk = restoreQueue(id);
       if (disk) q = reconcileDisk(q, disk, copied);
       const sent = unconfirmed.current?.id === id ? unconfirmed.current.entries : null;
-      q = {
-        ...localEdit(
-          q,
-          mergeConflict(mergeBase(q.base.entries, sent, remote.entries), q.entries, remote.entries, copied),
-        ),
-        base: remote,
-      };
+      q = applyReply(q, remote, mergeBase(q.base.entries, sent, remote.entries), copied);
       unconfirmed.current = null;
       persistQueue(id, q);
       queue.current = q;
@@ -537,19 +542,13 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         let current = queue.current!;
         const disk = restoreQueue(id);
         if (disk) current = reconcileDisk(current, disk, copied);
-        q = {
-          ...localEdit(
-            current,
-            mergeConflict(
-              // A browser may resend a save whose reply was lost, and then this 409 is about its own first copy.
-              put.status === 409 ? mergeBase(sent.base.entries, sent.entries, latest.entries) : sent.entries,
-              current.entries,
-              latest.entries,
-              copied,
-            ),
-          ),
-          base: latest,
-        };
+        // A browser may resend a save whose reply was lost.
+        q = applyReply(
+          current,
+          latest,
+          put.status === 409 ? mergeBase(sent.base.entries, sent.entries, latest.entries) : sent.entries,
+          copied,
+        );
         persistQueue(id, q);
         queue.current = q;
         publish(q);

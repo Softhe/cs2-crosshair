@@ -18,6 +18,7 @@ import {
   mergeGuestFavorites,
   persistQueue,
   queueKey,
+  applyReply,
   localEdit,
   restoreOverwritten,
   syncedElsewhere,
@@ -403,4 +404,13 @@ test('a late acknowledgement cannot revive an undo, and a distinct server edit a
   const remote = [item('a', 'remote')];
   const changed = { ...localEdit(edited, remote), base: { revision: 4, entries: remote } };
   assert.equal(restoreOverwritten(undo, changed), changed);
+});
+
+test('delayed GET and save responses cannot roll back an acknowledged edit or advance its counter', () => {
+  const old = { revision: 4, entries: [item('a')] };
+  const latest = { revision: 5, entries: [item('a', 'saved')] };
+  const q = { base: latest, entries: latest.entries, versions: { a: 1 }, history: [] };
+  for (const base of [old.entries, latest.entries]) assert.equal(applyReply(q, old, base), q);
+  const pending = localEdit(q, [item('a', 'pending')]);
+  assert.equal(applyReply(pending, old, old.entries), pending);
 });
