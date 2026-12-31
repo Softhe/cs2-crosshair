@@ -20,6 +20,17 @@ Signing in must not silently upload a guest library. Offer an explicit choice to
 
 A failed save remains pending locally and the UI must distinguish that state from a completed server save. Retrying sends the pending changes again. Concurrent writes use a server revision. An HTTP 409 is a conflict to reconcile, not permission to overwrite another device's changes. The local queue retains the last server snapshot and pending entries. Comparing that baseline with local and remote records identifies additions, edits, and deletions. Concurrent edits preserve both versions when they cannot be combined safely, and Library names the favorites kept twice. If the server already holds the list this device last sent, that save arrived although its reply was lost, so later edits are not treated as a conflict.
 
+## Several tabs
+
+The tabs of one browser share the stored queue, and one tab at a time sends it. A tab with something to send first takes a [Web Lock](https://developer.mozilla.org/docs/Web/API/Web_Locks_API) named after the account. Reading the library, as when a tab opens or gets focus, needs no lock.
+
+- The other tabs wait for the lock. When the stored result has a newer revision and nothing left to send, they show it as synced without a request. A queue with nothing to send but the same revision does not count: it can be an edit that was undone while the server may already hold it.
+- The browser releases the lock of a tab that closes or crashes, and the next waiting tab sends the queue. A tab that keeps the lock for 15 seconds, for example because it is frozen, loses it to the next one. After a failed save the lock is released, every waiting tab tries in turn, and each keeps its own retry.
+- A tab that had to wait checks the session again, because another tab may have switched accounts.
+- An edit made in another tab during a save is merged when the save is answered, like an edit made in the same tab.
+- Two tabs can write the stored queue in the same millisecond. If a sync result overwrote an edit it had not seen, the tab that knows the edit puts it back and sends it. Edits made in two tabs at that same instant can still overwrite each other.
+- The lock only saves requests. The server's revision check protects the data, so without Web Locks every tab syncs by itself.
+
 ## Unreadable stored data
 
 - A guest library that is partly or wholly unreadable is copied exactly as stored to `delli.v3.library-unreadable` (then `-2` and so on) before its readable part replaces it. Without room for that copy, nothing is replaced: the readable entries are shown, saving is paused, and Library offers the original as a download before continuing.
@@ -59,4 +70,4 @@ No account creation, credential provisioning, DNS changes, or production deploym
 
 ## Verification scope
 
-`e2e/library-sync.spec.ts` verifies frontend behavior with explicit API route mocks. It covers immediate current-code import, invalid-input preservation, Library navigation, copy and read-only selection, update versus Save as new, guest merge consent, and pending-save retry. Mocked sessions and responses do not prove a real Steam login, production cookie behavior, database durability, or cross-device service availability. Those require separate backend and deployed-environment checks.
+`e2e/library-sync.spec.ts` verifies frontend behavior with explicit API route mocks. It covers immediate current-code import, invalid-input preservation, Library navigation, copy and read-only selection, update versus Save as new, guest merge consent, and pending-save retry. `e2e/tab-sync.spec.ts` opens several tabs against a mock that checks revisions. It counts the requests per edit and covers browsers without Web Locks, a tab that closes or gets stuck while saving, a shared 429 wait, overlapping edits and account switching. Mocked sessions and responses do not prove a real Steam login, production cookie behavior, database durability, or cross-device service availability. Those require separate backend and deployed-environment checks.

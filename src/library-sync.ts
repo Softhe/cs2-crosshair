@@ -286,6 +286,64 @@ async function fetchLibrary(url: string, init: RequestInit = {}, retries = 3): P
   }
   throw new SyncUnavailableError(retryAfter);
 }
+/**
+ * How long to wait for another tab's sync before taking over from it: longer than one request may take, so a tab that
+ * is only slow keeps its turn, and one that is frozen or stuck cannot hold up the others.
+ */
+export const LOCK_WAIT_MS = API_TIMEOUT_MS + 3000;
+/**
+ * Waits for this account's turn to sync, so the tabs of one browser do not all send the same edit. Resolves to a
+ * function that ends the turn; the browser ends it for a tab that closes or crashes. This only saves requests: the
+ * server's revision check is what protects the data, so a tab goes ahead without a turn when it cannot get one.
+ */
+export async function syncTurn(steamId: string): Promise<() => void> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  if (!locks) return () => {};
+  const take = (options: LockOptions) =>
+    new Promise<() => void>((resolve, reject) => {
+      locks
+        .request('delli-sync.' + steamId, options, () => new Promise<void>((release) => resolve(release)))
+        // After the turn began this only says that another tab took it over.
+        .catch(reject);
+    });
+  const waiting = new AbortController();
+  const timer = setTimeout(() => waiting.abort(), LOCK_WAIT_MS);
+  try {
+    return await take({ signal: waiting.signal });
+  } catch {
+    return await take({ steal: true }).catch(() => () => {});
+  } finally {
+    clearTimeout(timer);
+  }
+}
+/** Nothing waits to be sent: the favorites are the ones the server last returned. */
+const settled = (q: Queue) => JSON.stringify(q.entries) === JSON.stringify(q.base.entries);
+/**
+ * Another tab finished syncing, so its stored result needs no request here. The revision must have moved on: without
+ * that, a queue with nothing to send can also be an edit that was undone while the server may already hold it.
+ */
+export function syncedElsewhere(before: Queue | null, incoming: Queue | null): boolean {
+  return !!before && !!incoming && incoming.base.revision > before.base.revision && settled(incoming);
+}
+/**
+ * Another tab's sync result, with the unsent edits of this tab that it overwrote put back. Two tabs can write within
+ * the same millisecond, before either sees the other's text. A sync that saw an edit never returns the entry as it was
+ * before, so an entry that is still the old one was edited here unseen. Anything else is the other tab's to decide.
+ */
+export function restoreOverwritten(mine: Queue, incoming: Queue): Queue {
+  if (incoming.base.revision <= mine.base.revision || settled(mine)) return incoming;
+  const before = new Map(mine.base.entries.map((e) => [e.id, e])),
+    ours = new Map(mine.entries.map((e) => [e.id, e])),
+    theirs = new Set(incoming.entries.map((e) => e.id));
+  const entries = incoming.entries.flatMap((e) => {
+    const old = before.get(e.id);
+    if (!old || !equal(e, old)) return [e];
+    const own = ours.get(e.id);
+    return own ? [equal(own, old) ? e : own] : [];
+  });
+  entries.push(...mine.entries.filter((e) => !before.has(e.id) && !theirs.has(e.id)));
+  return entries.length > 50 || unchanged(entries, incoming.entries) ? incoming : { ...incoming, entries };
+}
 export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<SetStateAction<Saved[]>>) {
   const [sessionState, setSessionState] = useState<'checking' | 'ready' | 'unavailable'>('checking');
   const [available, setAvailable] = useState(false),
@@ -311,6 +369,8 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
     generation = useRef(0),
     busy = useRef(false),
     rerun = useRef(false),
+    /** This tab has its turn to sync, so no other tab is sending. */
+    ownTurn = useRef(false),
     retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     outages = useRef(0),
     /** The list of the last save whose reply has not arrived. */
@@ -330,15 +390,17 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       if (active.current === id) void synchronize(id, generation.current);
     }, delayMs);
   }
+  /** The server's wait after a 429 is still running: keep the queue and the one scheduled retry. */
+  function paused(id: string, epoch: number): boolean {
+    const wait = Math.max(blockedUntil.current, storedBlock(id)) - Date.now();
+    if (wait <= 0) return false;
+    if (generation.current === epoch) fail(new SyncRateLimitError(Math.ceil(wait / 1000)));
+    scheduleRetry(id, wait);
+    return true;
+  }
   /** `sessionChecked`: the caller has just confirmed this account's session and CSRF token, so the pass skips that request. */
   async function synchronize(id: string, epoch: number, sessionChecked = false) {
-    const wait = Math.max(blockedUntil.current, storedBlock(id)) - Date.now();
-    if (wait > 0) {
-      // Focus, reconnect or an edit during the server's wait: keep the queue and the one scheduled retry.
-      if (generation.current === epoch) fail(new SyncRateLimitError(Math.ceil(wait / 1000)));
-      scheduleRetry(id, wait);
-      return false;
-    }
+    if (paused(id, epoch)) return false;
     // A request that arrives mid-sync (another tab's storage event, a retry) runs once the current pass ends instead of being dropped.
     if (busy.current) {
       rerun.current = true;
@@ -347,7 +409,21 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
     busy.current = true;
     rerun.current = false;
     setSyncing(true);
+    let endTurn: (() => void) | undefined;
+    /** False when there is nothing left to do here: another tab synced meanwhile, or was told to wait by the server. */
+    const takeTurn = async () => {
+      endTurn = await syncTurn(id);
+      ownTurn.current = !!navigator.locks;
+      return generation.current === epoch && active.current === id && !paused(id, epoch);
+    };
     try {
+      // Reading needs no turn, so opening or focusing a tab never waits for the others.
+      if (queue.current && !settled(queue.current)) {
+        const asked = Date.now();
+        if (!(await takeTurn())) return;
+        // Another tab may have switched accounts during a real wait, so an earlier session check no longer counts.
+        if (Date.now() - asked > 100) sessionChecked = false;
+      }
       if (!sessionChecked) {
         const sessionResponse = await fetchLibrary('/api/session', { credentials: 'same-origin' });
         if (!sessionResponse.ok) throw Error('Session unavailable.');
@@ -397,7 +473,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       queue.current = q;
       publish(q);
       for (let attempt = 0; attempt < 3; attempt++) {
-        if (JSON.stringify(q.entries) === JSON.stringify(q.base.entries)) {
+        if (settled(q)) {
           clearTimeout(retryTimer.current);
           outages.current = 0;
           if (blockedUntil.current) storeBlock(id, 0);
@@ -408,6 +484,7 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
         }
         if (attempt > 0) await sleep(300 * 2 ** (attempt - 1));
         setStatus('pending');
+        if (!endTurn && !(await takeTurn())) return;
         const sent = q;
         unconfirmed.current = { id, entries: sent.entries };
         const put = await fetchLibrary(
@@ -470,6 +547,8 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
           rerun.current = false;
       }
     } finally {
+      endTurn?.();
+      ownTurn.current = false;
       busy.current = false;
       if (generation.current === epoch) setSyncing(false);
       if (rerun.current && active.current) {
@@ -589,16 +668,41 @@ export function useLibrarySync(guestLibrary: Saved[], setGuestLibrary: Dispatch<
       }
       if (active.current && event.key === 'delli.v3.' + queueKey(active.current)) {
         try {
-          const incoming = restoreQueue(active.current);
+          let incoming = restoreQueue(active.current);
+          // Only for the latest text: an older event may be followed by one that undoes the edit on purpose.
+          if (
+            navigator.locks &&
+            queue.current &&
+            incoming &&
+            event.newValue === readRaw(queueKey(active.current))
+          ) {
+            const restored = restoreOverwritten(queue.current, incoming);
+            if (restored !== incoming) persistQueue(active.current, restored);
+            incoming = restored;
+          }
           const historyOnly =
             incoming &&
             JSON.stringify(incoming.entries) === JSON.stringify(queue.current?.entries) &&
             incoming.base.revision === queue.current?.base.revision;
+          const finished = !!navigator.locks && syncedElsewhere(queue.current, incoming);
           queue.current = incoming;
           setDamagedQueue(null);
           if (queue.current) publish(queue.current);
           if (historyOnly) return;
-          generation.current++;
+          // An edit from another tab during this tab's turn is merged when the running save is answered, like one made
+          // here. Dropping that answer instead would make the save look like another device's edit.
+          if (finished || !ownTurn.current) generation.current++;
+          if (finished) {
+            // Also drops this tab's own turn in the queue, retry and unanswered save: the result covers them.
+            clearTimeout(retryTimer.current);
+            outages.current = 0;
+            rerun.current = false;
+            unconfirmed.current = null;
+            setError(null);
+            setSyncing(false);
+            setStatus('synced');
+            return;
+          }
           setStatus('pending');
           const id = active.current;
           const epoch = generation.current;
