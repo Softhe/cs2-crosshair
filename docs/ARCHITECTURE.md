@@ -21,7 +21,8 @@ The site is a static React and TypeScript application built with Vite. The edito
 | `codec.ts` | Current and legacy share-code decoding, encoding, and config parsing |
 | `converter.ts`, `vendor/sicc/` | Legacy CS:GO conversion using vendored MIT code |
 | `config-export.ts` | Downloadable `.cfg` files with alias shortcuts |
-| `map-placeholders.json` | Tiny blurred copies of the preview maps, shown under each map while it downloads. Generated from `public/maps/` by `node scripts/optimize-maps.mjs`; run it after adding or replacing a map |
+| `map-image.ts` | Picks the map file for the preview and the Library and Pros panels: the 1440 px copy (`public/maps/1440/`) when it has enough pixels, otherwise the full 2560 px file. The smaller copy stays underneath while the full file downloads, and a missing or broken copy falls back to the full file |
+| `map-placeholders.json` | Tiny blurred copies of the preview maps, shown under each map while it downloads. Generated from `public/maps/` by `node scripts/optimize-maps.mjs`, like the 1440 px copies; run it after adding or replacing a map |
 | `Preview.tsx` | Canvas lifecycle, animated scheduling, and cached geometry/scale guards |
 | `preview-geometry.ts` | Crosshair geometry, visual-settings extraction, and motion eligibility |
 | `preview-renderer.ts` | Analytic coverage rasterizer (pixel-snapped rects and outlines, supersampled curves), compositing, and fit scaling |

@@ -19,17 +19,9 @@ import { paintRasterFrame, type RasterFrame, type RenderStatus } from '../previe
 import type { GameView } from '../preferences';
 import type { PreferenceSyncStatus } from '../preference-sync';
 import { GameViewOptions } from './GameViewOptions';
-import mapPlaceholders from '../map-placeholders.json';
-type MapName = keyof typeof mapPlaceholders;
+import { useMapImage, type MapName } from '../map-image';
 const maps: MapName[] = ['dust2', 'nuke', 'mirage', 'ancient', 'anubis', 'cache', 'inferno'];
 const mapNames = ['Dust II', 'Nuke', 'Mirage', 'Ancient', 'Anubis', 'Cache', 'Inferno'];
-/**
- * Background layers, sharpest first. The built-in blurred copy lies under the real image, so a map shows at once
- * and stays if the download fails. All layers share one size and position in the CSS, so nothing moves on arrival.
- */
-function mapLayers(name: MapName) {
-  return [`/maps/${name}.webp`, mapPlaceholders[name]].map((source) => `url(${source})`).join(', ');
-}
 export type MapPreviewProps = {
   s: Settings;
   map: number;
@@ -100,6 +92,7 @@ export function MapPreview({
   setPreviewExpanded: (value: boolean) => void;
   setDynamic: (value: boolean) => void;
 }) {
+  useMapImage(mapRef, maps[map]!);
   // A crosshair too large for the preview is drawn smaller; say so instead of leaving the zoom label wrong.
   const shown = previewStatus.magnification ?? zoom,
     fitted = shown < zoom - 1e-6;
@@ -291,7 +284,7 @@ export function MapPreview({
           </div>
         </details>
       </div>
-      <div ref={mapRef} className="map-preview" style={{ backgroundImage: mapLayers(maps[map]!) }}>
+      <div ref={mapRef} className="map-preview">
         <div className="map-label">
           <span>{mapNames[map]}</span>
           <small>{previewMode === 'scope' ? 'Scope dot preview' : 'Crosshair preview'}</small>

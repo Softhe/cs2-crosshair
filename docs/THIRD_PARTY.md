@@ -4,7 +4,7 @@ The codebase is a fresh implementation. The replacement does not copy applicatio
 
 ## Valve map preview assets
 
-`public/maps/*.webp` contains the seven crosshair menu backgrounds extracted from the locally installed Counter-Strike 2 build 1.41.8.8. `src/map-placeholders.json` holds tiny blurred copies of the same images. Counter-Strike and these assets belong to Valve Corporation. Their inclusion does not grant a new license to Valve's assets. This independent project is not affiliated with or endorsed by Valve.
+`public/maps/*.webp` contains the seven crosshair menu backgrounds extracted from the locally installed Counter-Strike 2 build 1.41.8.8. `public/maps/1440/` holds smaller copies and `src/map-placeholders.json` tiny blurred copies of the same images. Counter-Strike and these assets belong to Valve Corporation. Their inclusion does not grant a new license to Valve's assets. This independent project is not affiliated with or endorsed by Valve.
 
 The original textures were decoded using [Source 2 Viewer](https://github.com/ValveResourceFormat/ValveResourceFormat), version 20.0. That development tool is not part of the app. WebP encoding uses sharp, a development dependency.
 

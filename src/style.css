@@ -1233,7 +1233,8 @@ html:has(.map-preview:fullscreen) {
 }
 .collection-map {
   height: 230px;
-  background: url('/maps/dust2.webp') center/cover;
+  background-size: cover;
+  background-position: center;
   position: relative;
   margin-bottom: 20px;
 }

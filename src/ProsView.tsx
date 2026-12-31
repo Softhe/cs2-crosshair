@@ -1,6 +1,7 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Copy, Download, Link, Pencil, Search, Star, Users } from 'lucide-react';
 import { useCollectionDetail } from './useCollectionDetail';
+import { CollectionMap } from './components/CollectionMap';
 import { Preview } from './Preview';
 import { Select } from './components/Choice';
 import type { Settings } from './model';
@@ -188,9 +189,7 @@ export default function ProsView(p: Props) {
               <p className="pro-selected-meta">
                 {[selected.team, selected.role].filter(Boolean).join(' · ')}
               </p>
-              <div className="collection-map">
-                <Preview settings={selectedSettings.settings} zoom={2} fit paused />
-              </div>
+              <CollectionMap settings={selectedSettings.settings} />
               <label className="field-label" htmlFor="pro-code">
                 CS2 share code
               </label>
